@@ -342,6 +342,15 @@
   function fireAnti() { net.send({ t: 'fire2' }); if (navigator.vibrate) try { navigator.vibrate(18); } catch {} }
   const zones = new Map();
   const zoneAt = (x, y) => { const el = document.elementFromPoint(x, y); const z = el && el.closest && el.closest('[data-zone]'); return z ? z.dataset.zone : null; };
+  const time0 = () => performance.now() / 1000;
+  // con los controles al revés, los botones del celular se dan vuelta y se ponen violetas
+  let botonesInv = false;
+  function marcarBotones(inv) {
+    if (inv === botonesInv) return;
+    botonesInv = inv;
+    $('zL').textContent = inv ? '▶' : '◀'; $('zR').textContent = inv ? '◀' : '▶';
+    $('zL').classList.toggle('inv', inv); $('zR').classList.toggle('inv', inv);
+  }
   function updateTouch() {
     let l = false, r = false, f = false, gg = false;
     for (const z of zones.values()) { if (z === 'l') l = true; else if (z === 'r') r = true; else if (z === 'f') f = true; else if (z === 'g') gg = true; }
@@ -540,7 +549,9 @@
     for (let k = 0; k < W.boxes.length; k++) W.boxes[k].active = cur.b[k] === '1';
     for (let k = 0; k < W.abox.length; k++) W.abox[k].active = (cur.ab || '')[k] === '1';
     // la soga va de auto a auto: los busco ya interpolados para que no tiemble
-    S.hooks = (cur.h || []).map(([id, a2, b2]) => ({ id, a: S.cars.get(a2), b: S.cars.get(b2) })).filter((o) => o.a && o.b);
+    S.hooks = (cur.h || []).map(([id, a2, b2]) => ({ id, a: S.cars.get(a2), b: S.cars.get(b2) }))
+      .concat((cur.cn || []).map(([id, a2, b2]) => ({ id, a: S.cars.get(a2), b: S.cars.get(b2), chain: true })))   // cadenas
+      .filter((o) => o.a && o.b);
   }
 
   // ------------------------------------------------------------------ efectos
@@ -592,6 +603,15 @@
         break;
       }
       case 'kick': SFX.kick(); break;
+      case 'swap':
+        // un destello en los dos lugares y una estela entre ellos
+        for (const [x, y] of [[e.ax, e.ay], [e.bx, e.by]]) for (let i = 0; i < 18; i++) part({ k: 'spark', x, y, vx: rand(-220, 220), vy: rand(-220, 220), life: 0.5, max: 0.5, size: 4, drag: 3, color: pick(['#b98cff', '#ffffff', '#3ff0ff']) });
+        for (let k = 0; k <= 12; k++) part({ k: 'spark', x: e.ax + (e.bx - e.ax) * k / 12, y: e.ay + (e.by - e.ay) * k / 12, vx: 0, vy: 0, life: 0.4, max: 0.4, size: 5, drag: 0, color: '#d8b8ff' });
+        break;
+      case 'boing':
+        SFX.boing();
+        for (let i = 0; i < 12; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.35, max: 0.35, size: 4, drag: 3, color: '#ff5ca7' });
+        break;
       case 'pin':
         SFX.pin();
         for (let i = 0; i < 6; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), life: 0.35, max: 0.35, size: 3, drag: 3, color: '#ffffff' });
@@ -653,6 +673,12 @@
         if (Math.random() < 0.3) part({ k: 'smoke', x: rxp, y: ryp, vx: rand(-20, 20), vy: rand(-20, 20), life: 0.6, max: 0.6, size: 10, grow: 26, drag: 1, light: true });
       }
       v.rear = [wl, wr];
+      // rebufo: rayitas de aire que pasan por los costados
+      // motor ahogado: tose humo negro por el escape
+      if (v.f & F.CHOKE && Math.random() < 0.35) part({ k: 'smoke', x: v.x - fx * 26, y: v.y - fy * 26, vx: -fx * 60 + rand(-20, 20), vy: -fy * 60 + rand(-20, 20), life: 0.9, max: 0.9, size: 9, grow: 30, drag: 1, dust: '#2a2a26' });
+      // controles al revés: chispitas violetas que giran alrededor
+      if (v.f & F.INV && Math.random() < 0.4) { const an = time0() * 6 + Math.random() * TAU; part({ k: 'spark', x: v.x + Math.cos(an) * 30, y: v.y + Math.sin(an) * 30, vx: -Math.sin(an) * 120, vy: Math.cos(an) * 120, life: 0.35, max: 0.35, size: 3, drag: 1, color: '#c9a2ff' }); }
+      if (v.f & F.DRAFT && Math.random() < 0.5) for (const sg of [-1, 1]) part({ k: 'smoke', x: v.x + rx * sg * 20 + fx * 20, y: v.y + ry * sg * 20 + fy * 20, vx: -fx * 380, vy: -fy * 380, life: 0.25, max: 0.25, size: 3, grow: 2, drag: 0, light: true });
       if (v.f & F.TURBO) for (let i = 0; i < 2; i++) part({ k: 'fire', x: v.x - fx * 26 + rand(-5, 5), y: v.y - fy * 26 + rand(-5, 5), vx: -fx * 220 + rand(-40, 40), vy: -fy * 220 + rand(-40, 40), life: 0.25, max: 0.3, size: rand(8, 14), drag: 2 });
       if (v.f & F.OFFROAD && v.speed > 150 && Math.random() < 0.25 && W && !W.arena) part({ k: 'smoke', x: rxp, y: ryp, vx: -fx * 40, vy: -fy * 40, life: 0.5, max: 0.5, size: 8, grow: 20, drag: 1, dust: W.map.theme.runoff });
     }
@@ -836,6 +862,17 @@
       const y = sy - 6 - (me ? Math.sin(time * 5) * 2 : 0);
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(label, sx, y);
       ctx.fillStyle = me ? '#ffffff' : c.color.hex; ctx.fillText(label, sx, y);
+      // los anti-poderes que tiene encima, arriba del nombre (para que todos vean quién los sufre)
+      const efectos = ANTI_FX.filter((a) => c.f & a.bit);
+      if (efectos.length) {
+        const fs2 = clamp(Math.round(fs * 1.25), 15, 24), salto = Math.abs(Math.sin(time * 6)) * 4;
+        ctx.font = `${fs2}px system-ui`;
+        efectos.forEach((a, k) => {
+          const ex = sx + (k - (efectos.length - 1) / 2) * (fs2 + 6), ey = y - fs - 6 - salto;
+          ctx.fillStyle = a.col; ctx.beginPath(); ctx.arc(ex, ey - fs2 * 0.35, fs2 * 0.68, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.fillText(a.icon, ex, ey);
+        });
+      }
       if (W.arena) {
         const g = R.project(c.x, c.y, 0);
         const r = clamp(7 * k, 3, 6);
@@ -936,6 +973,79 @@
     ctx.restore();
   }
 
+  // ---- anti-poderes que te están afectando: que se note qué pasa y cuánto falta
+  const ANTI_FX = [
+    { k: 'invert', bit: F.INV, icon: '🔄', col: '#9a5cf6', titulo: '¡CONTROLES AL REVÉS!', sub: '◀ dobla a la derecha · ▶ dobla a la izquierda' },
+    { k: 'mud', bit: F.MUD, icon: '🪣', col: '#7a5532', titulo: '¡TE EMBARRARON!', sub: 'El parabrisas está tapado de barro' },
+    { k: 'choke', bit: F.CHOKE, icon: '🐌', col: '#5a6a3a', titulo: '¡MOTOR AHOGADO!', sub: 'Andás al 60 %' },
+    { k: 'fog', bit: F.FOG, icon: '🌫️', col: '#6a7488', titulo: '¡NIEBLA!', sub: 'Sólo ves alrededor de tu auto' },
+  ];
+  const antiDesde = {};      // cuándo empezó cada uno (para el cartel y la cuenta regresiva)
+  function drawMyAntis(car, w, h, time) {
+    const activos = [];
+    for (const a of ANTI_FX) {
+      if (car.f & a.bit) { if (antiDesde[a.k] == null) antiDesde[a.k] = time; activos.push(a); }
+      else antiDesde[a.k] = null;
+    }
+    if (!activos.length) return;
+    ctx.save();
+    const inv = car.f & F.INV, chk = car.f & F.CHOKE;
+    // controles al revés: la pantalla late en violeta por los bordes
+    if (inv) {
+      const k = 0.35 + 0.25 * Math.sin(time * 7);
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) / 2);
+      g.addColorStop(0, 'rgba(154,92,246,0)'); g.addColorStop(1, `rgba(154,92,246,${k})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      // flechas cruzadas al lado de tu auto: te dicen para dónde va cada botón
+      if (R) {
+        const p = R.project(car.x, car.y, 10);
+        ctx.font = '800 26px "Rubik", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+        for (const [dx, txt] of [[-58, '▶'], [58, '◀']]) { ctx.strokeText(txt, p[0] + dx, p[1]); ctx.fillStyle = '#d8b8ff'; ctx.fillText(txt, p[0] + dx, p[1]); }
+      }
+    }
+    // motor ahogado: bordes oscuros que tosen
+    if (chk) {
+      const tos = Math.max(0, Math.sin(time * 5)) ** 4;
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.4, w / 2, h / 2, Math.hypot(w, h) / 2);
+      g.addColorStop(0, 'rgba(30,30,20,0)'); g.addColorStop(1, `rgba(30,30,20,${0.35 + 0.3 * tos})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
+    // cartel grande al recibirlo (1,6 s) y después una barrita con lo que falta
+    const fs = clamp(Math.min(w, h) / 14, 26, 54);
+    let y = h * 0.24;
+    for (const a of activos) {
+      const t = time - antiDesde[a.k], dur = (ANTIS[a.k] && ANTIS[a.k].time) || 5;
+      if (t < 1.6) {
+        const sc = t < 0.15 ? 0.6 + t / 0.15 * 0.6 : t < 0.3 ? 1.2 - (t - 0.15) / 0.15 * 0.2 : 1;
+        const al = t > 1.2 ? 1 - (t - 1.2) / 0.4 : 1;
+        ctx.save(); ctx.globalAlpha = al; ctx.translate(w / 2, y); ctx.scale(sc, sc);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = `${fs}px "Bungee", "Rubik", system-ui`;
+        const tw = ctx.measureText(`${a.icon} ${a.titulo}`).width + 50;
+        ctx.fillStyle = a.col; roundRect(-tw / 2, -fs * 0.85, tw, fs * 2.3, 18); ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillText(`${a.icon} ${a.titulo}`, 0, 0);
+        ctx.font = `600 ${Math.round(fs * 0.36)}px "Rubik", system-ui`; ctx.fillText(a.sub, 0, fs * 0.95);
+        ctx.restore();
+        y += fs * 2.6;
+      }
+    }
+    // barritas con la cuenta regresiva, abajo al medio
+    const bw = Math.min(320, w * 0.7), bh = 26;
+    let by = h - (isTouch ? 150 : 120) - (activos.length - 1) * (bh + 6);
+    for (const a of activos) {
+      const dur = (ANTIS[a.k] && ANTIS[a.k].time) || 5, resta = clamp(1 - (time - antiDesde[a.k]) / dur, 0, 1);
+      const x0 = w / 2 - bw / 2;
+      ctx.fillStyle = 'rgba(10,8,20,0.8)'; roundRect(x0 - 4, by - 4, bw + 8, bh + 8, 10); ctx.fill();
+      ctx.fillStyle = a.col; roundRect(x0, by, bw * resta, bh, 7); ctx.fill();
+      ctx.font = '700 15px "Rubik", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+      ctx.fillText(`${a.icon} ${a.titulo.replace(/[¡!]/g, '')} · ${Math.ceil(resta * dur)} s`, w / 2, by + bh / 2 + 1);
+      by += bh + 6;
+    }
+    ctx.restore();
+  }
+
   // Humo: una nube gris espesa que se arremolina; se ve muy poco.
   function drawSmoke(w, h, time) {
     ctx.save();
@@ -1031,37 +1141,43 @@
   }
 
   // El clima de la pista, dibujado arriba de la escena
-  const DROPS = (() => { const r = seeded(777), a = []; for (let i = 0; i < 140; i++) a.push([r(), r(), 0.6 + r() * 0.8]); return a; })();
+  const DROPS = (() => { const r = seeded(777), a = []; for (let i = 0; i < 300; i++) a.push([r(), r(), 0.6 + r() * 0.8]); return a; })();
   function drawWeather(W, w, h, time) {
     const tr = W.tr;
     if (!tr || W.phase !== 'race') return;
     ctx.save();
-    if (tr[0]) {
-      // lluvia: gotas en diagonal y todo un poco más oscuro
-      ctx.fillStyle = 'rgba(20,30,50,0.18)'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(190,215,255,0.55)'; ctx.lineWidth = 1.5;
+    if (tr[0] > 0.02) {
+      // lluvia: más gotas, más largas y más oscuro cuanto más fuerte llueve
+      const k = tr[0], n = Math.floor(DROPS.length * k);
+      ctx.fillStyle = `rgba(20,30,50,${0.1 + 0.25 * k})`; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = `rgba(190,215,255,${0.35 + 0.4 * k})`; ctx.lineWidth = 1 + k;
       ctx.beginPath();
-      for (const [dx, dy, sp] of DROPS) {
-        const y = ((dy + time * 1.6 * sp) % 1) * (h + 40) - 20, x = ((dx + time * 0.25 * sp) % 1) * (w + 40) - 20;
-        ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 22 * sp);
+      for (let i = 0; i < n; i++) {
+        const [dx, dy, sp] = DROPS[i];
+        const y = ((dy + time * (1.4 + k) * sp) % 1) * (h + 40) - 20, x = ((dx + time * 0.3 * sp) % 1) * (w + 40) - 20;
+        ctx.moveTo(x, y); ctx.lineTo(x - 6 - 6 * k, y + (16 + 22 * k) * sp);
       }
       ctx.stroke();
     }
     if (tr[1] != null) {
-      // ráfaga: arena (o lo que sea) volando para el lado del viento
-      const ux = Math.cos(tr[1]), uy = Math.sin(tr[1]);
-      ctx.fillStyle = 'rgba(230,190,120,0.12)'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(240,205,140,0.55)'; ctx.lineWidth = 2;
+      // viento: rayas (arena) volando para su lado, más y más rápidas en la ráfaga
+      const k = tr[3] || 0.4, ux = Math.cos(tr[1]), uy = Math.sin(tr[1]);
+      ctx.fillStyle = `rgba(230,190,120,${0.05 + 0.18 * k})`; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = `rgba(240,205,140,${0.3 + 0.5 * k})`; ctx.lineWidth = 1.5 + 2 * k;
       ctx.beginPath();
-      for (const [dx, dy, sp] of DROPS) {
-        const t = (time * 0.9 * sp + dx) % 1;
+      const n = Math.floor(DROPS.length * (0.25 + 0.75 * k));
+      for (let i = 0; i < n; i++) {
+        const [dx, dy, sp] = DROPS[i];
+        const t = (time * (0.5 + 1.3 * k) * sp + dx) % 1;
         const x = (dx * w + ux * t * w * 1.2 + w * 2) % w, y = (dy * h + uy * t * h * 1.2 + h * 2) % h;
-        ctx.moveTo(x, y); ctx.lineTo(x - ux * 34 * sp, y - uy * 34 * sp);
+        const L = (20 + 50 * k) * sp;
+        ctx.moveTo(x, y); ctx.lineTo(x - ux * L, y - uy * L);
       }
       ctx.stroke();
-      // flecha que dice para dónde empuja
-      ctx.translate(w / 2, h - (isTouch ? 70 : 90)); ctx.rotate(tr[1]);
-      ctx.fillStyle = 'rgba(255,230,170,0.9)'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3;
+      // flecha que dice para dónde empuja (más grande en la ráfaga)
+      const s = 0.7 + 0.8 * k;
+      ctx.translate(w / 2, h - (isTouch ? 70 : 90)); ctx.rotate(tr[1]); ctx.scale(s, s);
+      ctx.fillStyle = k > 0.7 ? 'rgba(255,140,80,0.95)' : 'rgba(255,230,170,0.9)'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(-20, -30); ctx.lineTo(-6, 0); ctx.lineTo(-20, 30); ctx.closePath(); ctx.stroke(); ctx.fill();
       ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
     }
@@ -1083,6 +1199,7 @@
     if (mineCar && mineCar.alive && (mineCar.f & F.FOG)) drawFog(w, h, mineCar, time);
     if (mineCar && mineCar.alive && (mineCar.f & F.SMOKE)) drawSmoke(w, h, time);
     if (mineCar && mineCar.alive && (mineCar.f & F.MUD)) drawMud(w, h);
+    if (mineCar && mineCar.alive) drawMyAntis(mineCar, w, h, time);
     ctx.textBaseline = 'middle';
     const ps = m.players;
     const gap = 6;
@@ -1211,13 +1328,15 @@
         document.documentElement.style.setProperty('--c', mine.color.hex);
         setItemButton(mine.alive ? mine.item : null);
         setAntiButton(mine.alive ? mine.anti : null);
+        marcarBotones(!!(mine.alive && (mine.f & F.INV)));
         if (!mine.alive && (W.phase === 'race')) pill = '💥 Quedaste eliminado · mirá cómo termina';
         else if (mine.alive && (mine.f & F.INV)) pill = '🔄 ¡Controles al revés!';
         else if (mine.alive && (mine.f & F.MUD)) pill = '🪣 Te embarraron el parabrisas';
         else if (mine.alive && (mine.f & F.CHOKE)) pill = '🐌 Motor ahogado';
         else if (mine.alive && (mine.f & F.FOG)) pill = '🌫️ Niebla: no ves más allá de tu auto';
         else if (mine.alive && (mine.f & F.SMOKE)) pill = '💨 Estás adentro del humo';
-        else if (W.tr && W.phase === 'race' && W.tr[0]) pill = '🌧️ Llueve: la calle resbala';
+        else if (W.tr && W.phase === 'race' && W.tr[0] > 0.8) pill = '⛈️ Aguacero: la calle es jabón';
+        else if (W.tr && W.phase === 'race' && W.tr[3] > 0.7) pill = '🌬️ ¡Ráfaga! Contravolanteá';
         else if (W.tr && W.phase === 'race' && W.tr[2] > 0.15) pill = `❄️ Escarcha ${Math.round(W.tr[2] * 100)}%`;
       } else if (S.me.id && (m.phase === 'intro' || m.phase === 'race')) pill = 'Entrás en la próxima ronda · mirá la carrera 👀';
       rotate = isTouch && S.cssH > S.cssW && (m.phase === 'intro' || m.phase === 'race');

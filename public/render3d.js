@@ -414,7 +414,33 @@ function buildJump(T, f, root, th) {
   const S = Solid();
   const tramos = f.ramps.map((r) => [Math.max(-(ROAD + 8), r.lat - r.hw), Math.min(ROAD + 8, r.lat + r.hw)]);
   for (const [a, b] of tramos) rampSolid(T, f.ramp.s0, f.ramp.len, true, st, S, a, b);
-  rampSolid(T, f.land.s0, f.land.len, false, st, S);
+  if (f.pad) {
+    // salto en diagonal: del otro lado sólo hay piso donde está el aterrizaje;
+    // al costado sigue el agua. Una flecha pintada antes de la rampa lo avisa.
+    const pa = Math.max(-(ROAD + 8), f.pad.lat - f.pad.hw), pb = Math.min(ROAD + 8, f.pad.lat + f.pad.hw);
+    rampSolid(T, f.land.s0, f.land.len, false, st, S, pa, pb);
+    const enPad = (i) => spanAt(T, T.cum[i], f.pad) >= 0;
+    root.add(ribbonFn(T, () => -(WALL + 10), () => pa, Y_FILL, st.fill, enPad));
+    root.add(ribbonFn(T, () => pb, () => WALL + 10, Y_FILL, st.fill, enPad));
+    root.add(ribbonFn(T, () => pa, () => pb, 1.0, th.road, enPad));
+    for (const lat of [pa, pb]) root.add(ribbonFn(T, () => lat - 4, () => lat + 4, 1.6, '#f2c230', enPad));
+    // las flechas: del centro de la rampa hacia el aterrizaje
+    const r0 = f.ramps[0], D = f.ramp.len + f.len + 110;
+    const ang = Math.atan2(f.pad.lat - r0.lat, D);
+    // flechas ">" pintadas: la punta apunta hacia el aterrizaje
+    const fl = [], L = 44;
+    for (let k = 0; k < 3; k++) {
+      const s = f.ramp.s0 - 210 + k * 55, p = pointAt(T, s);
+      const tx = p.x + p.nx * r0.lat, ty = p.y + p.ny * r0.lat;                    // la punta
+      const dx = p.ux * Math.cos(ang) + p.nx * Math.sin(ang), dy = p.uy * Math.cos(ang) + p.ny * Math.sin(ang);
+      for (const sg of [-1, 1]) {
+        const b = Math.atan2(-dy, -dx) + sg * 0.6;                               // cada brazo, hacia atrás
+        const bx = Math.cos(b), by = Math.sin(b);
+        fl.push({ x: tx + bx * L / 2, y: 1.8, z: ty + by * L / 2, ry: -b, sx: L, sy: 0.6, sz: 10, c: 0xf2c230 });
+      }
+    }
+    root.add(inst(['box', 1, 1, 1], fl, true));
+  } else rampSolid(T, f.land.s0, f.land.len, false, st, S);
   root.add(S.build());
   const d = ROAD + 8;
   const hUp = (s) => RAMP_H * Math.pow(clamp((s - f.ramp.s0) / f.ramp.len, 0, 1), 1.6);
@@ -708,6 +734,14 @@ function buildBlocks(T, blocks, root, th) {
       for (let k = 0; k < 6; k++) {
         const r = 22 + rnd() * 16, lat = la + (w * (k + 0.5)) / 6;
         dods.push(at(T, s + (rnd() - 0.5) * 30, lat, r * 0.6, { sx: r, sy: r * 0.85, sz: r, ry: rnd() * TAU, c: rnd() < 0.5 ? 0x9a5a36 : 0x84502f }));
+      }
+    } else if (f.k === 'cabina') {
+      // cabina del peaje: hormigón con techo de neón y ventanita (las de los bordes, muro)
+      const borde = f.la < -1e3 || f.lb > 1e3;
+      boxes.push(at(T, s, cl, borde ? 30 : 26, { sx: f.len, sy: borde ? 60 : 52, sz: Math.max(14, w), c: borde ? 0x2a2440 : 0x3a3448 }));
+      if (!borde) {
+        glow.push(at(T, s, cl, 55, { sx: f.len + 10, sy: 5, sz: Math.max(14, w) + 8, c: 0x3ff0ff }));   // el techito
+        glow.push(at(T, s - f.len / 2 - 1, cl, 34, { sx: 2, sy: 12, sz: Math.max(10, w - 4), c: 0xffe9a8 }));
       }
     } else if (f.k === 'contenedores') {
       // contenedores que se cayeron de la grúa
@@ -1148,6 +1182,27 @@ function buildHazards(T, root, th) {
   }
   buildBlocks(T, T.feats.filter((f) => f.t === 'block'), root, th);
   buildPosts(T.feats.filter((f) => f.t === 'post'), root);
+  // lomas: un lomo redondeado de lado a lado (tierra, lomo de burro rayado o nieve)
+  const lomas = Solid();
+  for (const f of T.feats) {
+    if (f.t !== 'loma') continue;
+    const n = 6, d = ROAD + 8;
+    const top = f.k === 'nieve' ? ['#f6fafc', '#e8f0f5'] : f.k === 'burro' ? ['#f2c230', '#1e1e22'] : ['#d8ab70', '#c99a5e'];
+    const side = f.k === 'nieve' ? '#d8e6ee' : f.k === 'burro' ? '#6a6a70' : '#b58650';
+    const hAt = (t) => 14 * Math.sin(Math.PI * t);
+    for (let k = 0; k < n; k++) {
+      const sa = f.s0 + (f.len * k) / n, sb = f.s0 + (f.len * (k + 1)) / n, ha = hAt(k / n) + 1, hb = hAt((k + 1) / n) + 1;
+      // el lomo de burro va rayado de costado; los otros, en franjas a lo largo
+      if (f.k === 'burro') {
+        for (let j = 0; j < 8; j++) {
+          const a = -d + (2 * d * j) / 8, b = -d + (2 * d * (j + 1)) / 8;
+          lomas.quad(tp(T, sa, a, ha), tp(T, sa, b, ha), tp(T, sb, b, hb), tp(T, sb, a, hb), top[j % 2]);
+        }
+      } else lomas.quad(tp(T, sa, -d, ha), tp(T, sa, d, ha), tp(T, sb, d, hb), tp(T, sb, -d, hb), top[k % 2]);
+      for (const sg of [-1, 1]) lomas.quad(tp(T, sa, sg * d, 0), tp(T, sa, sg * d, ha), tp(T, sb, sg * d, hb), tp(T, sb, sg * d, 0), side);
+    }
+  }
+  root.add(lomas.build());
   // franjas turbo: flechas de neón pintadas en la calle
   for (const f of T.feats) {
     if (f.t !== 'pad') continue;
@@ -1174,7 +1229,7 @@ function trackCuts(T) {
     const hueco = f.t === 'water' ? f : { s0: f.s0 + BRIDGE_FUNNEL, len: f.len - 2 * BRIDGE_FUNNEL };
     const propio = { s0: f.s0 - 700, len: f.len + 1400 };
     for (let i = 0; i < T.N; i++) {
-      if (spanAt(T, T.cum[i], hueco) >= 0) gap[i] = 1;
+      if (spanAt(T, T.cum[i], hueco) >= 0 || (f.pad && spanAt(T, T.cum[i], f.pad) >= 0)) gap[i] = 1;
       else if (spanAt(T, T.cum[i], propio) < 0 && bandHit(f.band, T.xs[i], T.ys[i], WALL * 0.5)) deck[i] = 1;
     }
   }
@@ -1251,12 +1306,159 @@ function buildTrackScene(T, decor) {
   root.add(new THREE.Mesh(flatGeometry(pos, idx, col), lam({ vertexColors: true })));
 
   if (T.feats && T.feats.length) buildHazards(T, root, th);
+  trackRefs = { movers: buildMovers(T, root, th) };
   if (decor) buildDecor(decor, root);
   return root;
 }
 
 // Lo que cambia en la cancha mientras se juega (plataforma, piso pintado)
 let gameRefs = {};
+// Lo que se mueve en las pistas (tren, pistones, barreras, rocas, autoelevadores, hielo)
+let trackRefs = { movers: [] };
+
+function buildMovers(T, root, th) {
+  const TR = window.Tracks, list = [];
+  for (const f of T.feats || []) {
+    if (f.t === 'tren') {
+      // las vías cruzan la calle y siguen por el campo; carteles y barreras a los costados
+      const s = f.s0 + f.len / 2, p = pointAt(T, s);
+      const ry = -Math.atan2(p.ny, p.nx);                       // a lo largo de las vías
+      const riel = lam({ color: 0x6a6a72 }), dur = lam({ color: 0x5a3a22 });
+      for (const off of [-22, 22]) {
+        const m = mesh(['box', f.ancho * 2 + 400, 4, 5], riel);
+        m.position.set(p.x + p.ux * off, 4, p.y + p.uy * off); m.rotation.y = ry; root.add(m);
+      }
+      const durm = [];
+      for (let a = -f.ancho - 200; a <= f.ancho + 200; a += 40) durm.push({ x: p.x + p.nx * a, y: 1.5, z: p.y + p.ny * a, ry, sx: 12, sy: 3, sz: 70, c: 0x5a3a22 });
+      root.add(inst(['box', 1, 1, 1], durm));
+      const tren = new THREE.Group();
+      const colores = [0xc0392b, 0x2a5a8a, 0x2a5a8a, 0x3f8f4a, 0x2a5a8a];
+      for (let k = 0; k < 5; k++) {
+        const vag = mesh(['box', 190, k === 0 ? 70 : 60, 62], lam({ color: colores[k] }));
+        vag.position.set(-f.largo / 2 + 100 + k * 200, k === 0 ? 35 : 30, 0);
+        tren.add(vag);
+        const techo = mesh(['box', 190, 6, 66], lam({ color: 0x2a2a30 }));
+        techo.position.set(vag.position.x, k === 0 ? 73 : 63, 0); tren.add(techo);
+      }
+      const chim = mesh(['cyl', 10, 12, 30, 8], lam({ color: 0x1a1a1e }));
+      chim.position.set(-f.largo / 2 + 60, 85, 0); tren.add(chim);
+      tren.rotation.y = ry;
+      root.add(tren);
+      // barreras y luces a los dos lados de la calle (antes de las vías)
+      const barreras = [], luces = [];
+      for (const sg of [-1, 1]) {
+        const lado = sg < 0 ? f.s0 - 30 : f.s0 + f.len + 30;
+        const q = pointAt(T, lado);
+        const postX = q.x + q.nx * sg * -(ROAD + 30), postY = q.y + q.ny * sg * -(ROAD + 30);
+        const poste = mesh(['box', 8, 60, 8], lam({ color: 0xdddddd })); poste.position.set(postX, 30, postY); root.add(poste);
+        const luz = mesh(['sph', 7, 8, 6], bas({ color: 0x441010 })); luz.position.set(postX, 64, postY); root.add(luz);
+        luces.push(luz);
+        const brazo = new THREE.Group();
+        const palo = new THREE.Group();
+        for (let k = 0; k < 8; k++) { const b = mesh(['box', 40, 6, 6], bas({ color: k % 2 ? 0xffffff : 0xe03a3a })); b.position.x = 20 + k * 40; palo.add(b); }
+        brazo.add(palo);
+        brazo.position.set(postX, 40, postY);
+        brazo.rotation.y = -Math.atan2(q.ny * sg, q.nx * sg);       // apunta hacia la calle
+        root.add(brazo);
+        barreras.push(palo);
+      }
+      list.push({ f, kind: 'tren', tren, p, barreras, luces });
+    } else if (f.t === 'piston') {
+      const la = Math.max(f.la, -WALL), lb = Math.min(f.lb, WALL), s = f.s0 + f.len / 2;
+      const w = lb - la, cl = (la + lb) / 2;
+      // la base en el piso, rayada, y el pistón que sube
+      root.add(inst(['box', 1, 1, 1], [at(T, s, cl, 1.6, { sx: f.len + 16, sy: 2, sz: w + 10, c: 0x2a2a30 })]));
+      const rayas = [];
+      for (let k = 0; k < 6; k++) rayas.push(at(T, s - f.len / 2 - 10, la + (w * (k + 0.5)) / 6, 2.5, { sx: 10, sy: 2, sz: w / 6 - 4, c: k % 2 ? 0x1a1a1a : 0xf2c230 }));
+      root.add(inst(['box', 1, 1, 1], rayas, true));
+      const o = new THREE.Group();
+      const cuerpo = mesh(['box', f.len, 1, w], lam({ color: 0x6a6d75 }));
+      const tapa = mesh(['box', f.len + 4, 6, w + 4], lam({ color: 0xf2c230 }));
+      o.add(cuerpo, tapa);
+      const q = at(T, s, cl, 0);
+      o.position.set(q.x, 0, q.z); o.rotation.y = q.ry;
+      root.add(o);
+      list.push({ f, kind: 'piston', cuerpo, tapa });
+    } else if (f.t === 'barrera') {
+      const s = f.s0 + f.len / 2, w = f.lb - f.la;
+      const q = at(T, s, f.la, 0);
+      const o = new THREE.Group();
+      const palo = new THREE.Group();
+      const n = Math.max(2, Math.round(w / 16));
+      for (let k = 0; k < n; k++) { const b = mesh(['box', 12, 9, w / n], bas({ color: k % 2 ? 0xffffff : 0xe03a3a })); b.position.z = (w / n) * (k + 0.5); palo.add(b); }
+      o.add(palo);
+      const luz = mesh(['sph', 5, 8, 6], bas({ color: 0x30ff60 })); luz.position.y = 20; o.add(luz);
+      o.position.set(q.x, 26, q.z); o.rotation.y = q.ry;
+      root.add(o);
+      list.push({ f, kind: 'barrera', palo, luz });
+    } else if (f.t === 'roca') {
+      const o = mesh(['dod', f.r], lam({ color: 0x8a5a36 }));
+      root.add(o);
+      list.push({ f, kind: 'roca', o, p: pointAt(T, f.s) });
+    } else if (f.t === 'grua') {
+      const o = new THREE.Group();
+      const cuerpo = mesh(['box', 60, 26, 44], lam({ color: 0xf2c230 })); cuerpo.position.y = 18;
+      const cabina = mesh(['box', 26, 22, 36], lam({ color: 0x2a2a30 })); cabina.position.set(-8, 42, 0);
+      const mastil = mesh(['box', 6, 70, 34], lam({ color: 0x3a3a40 })); mastil.position.set(34, 35, 0);
+      const carga = mesh(['box', 40, 26, 50], lam({ color: 0xb5452f })); carga.position.set(56, 22, 0);
+      o.add(cuerpo, cabina, mastil, carga);
+      root.add(o);
+      list.push({ f, kind: 'grua', o, p: pointAt(T, f.s) });
+    } else if (f.t === 'hielofino') {
+      const o = new THREE.Group();
+      const raja = new THREE.Group();
+      for (let k = 0; k < 6; k++) { const r = mesh(['box', f.r * 1.3, 0.5, 3], bas({ color: 0x7aa8c8 })); r.rotation.y = (k / 6) * Math.PI + 0.3; r.position.y = 2.2; raja.add(r); }
+      const agua = mesh(['circ', f.r, 30], bas({ color: 0x163f63 }));
+      agua.position.y = 2.4;
+      const borde = mesh(['ring', f.r, f.r + 10, 30], bas({ color: 0xe8f4fb }));
+      borde.position.y = 2.6;
+      o.add(raja, agua, borde);
+      o.position.set(f.x, 0, f.y);
+      root.add(o);
+      list.push({ f, kind: 'hielofino', raja, agua, borde });
+    }
+  }
+  return list;
+}
+
+function updateMovers(t, time) {
+  const TR = window.Tracks;
+  for (const m of trackRefs.movers) {
+    const f = m.f;
+    if (m.kind === 'tren') {
+      const tr = TR.trenAt(f, t);
+      m.tren.visible = tr.active;
+      m.tren.position.set(m.p.x + m.p.nx * tr.x, 0, m.p.y + m.p.ny * tr.x);
+      // barreras: bajan cuando viene el tren; luces que titilan
+      const baja = tr.warn ? 1 : 0;
+      for (const b of m.barreras) b.rotation.z += ((baja ? 0 : 1.35) - b.rotation.z) * 0.15;
+      for (const l of m.luces) l.material.color.set(tr.warn && Math.floor(time * 4) % 2 === 0 ? 0xff2a2a : 0x441010);
+    } else if (m.kind === 'piston') {
+      const h = 4 + TR.pistonAt(f, t) * 44;
+      m.cuerpo.scale.y = h; m.cuerpo.position.y = h / 2;
+      m.tapa.position.y = h + 3;
+    } else if (m.kind === 'barrera') {
+      const k = TR.barreraAt(f, t);
+      m.palo.rotation.x = (1 - k) * -1.35;           // levantada cuando está abierta
+      m.luz.material.color.set(k > 0.5 ? 0xff2a2a : 0x30ff60);
+    } else if (m.kind === 'roca') {
+      const rc = TR.rocaAt(f, t);
+      m.o.visible = rc.active;
+      m.o.position.set(m.p.x + m.p.nx * rc.lat, f.r * 0.85, m.p.y + m.p.ny * rc.lat);
+      m.o.rotation.set(rc.lat / f.r, 0, rc.lat / (f.r * 1.7));
+    } else if (m.kind === 'grua') {
+      const gr = TR.gruaAt(f, t);
+      m.o.position.set(m.p.x + m.p.nx * gr.lat, 0, m.p.y + m.p.ny * gr.lat);
+      // mira para donde va (de costado a la calle)
+      m.o.rotation.y = -Math.atan2(m.p.ny * Math.sign(gr.v || 1), m.p.nx * Math.sign(gr.v || 1));
+    } else if (m.kind === 'hielofino') {
+      const k = TR.hieloAt(f, t);
+      m.raja.visible = k > 0;
+      m.raja.children.forEach((r) => r.material.color.set(k === 0.5 && Math.floor(time * 6) % 2 ? 0xffffff : 0x7aa8c8));
+      m.agua.visible = k >= 1; m.borde.visible = k >= 1;
+    }
+  }
+}
 
 function buildArenaScene(A) {
   const root = new THREE.Group();
@@ -1495,6 +1697,12 @@ function makeCar() {
   u.shield.position.y = 16;
   u.warn = mesh(['ring', 32, 40], bas({ color: 0xff3232, transparent: true, opacity: 0.8, depthWrite: false }));
   u.warn.position.y = 2.4;
+  // imán: anillos violetas que se cierran hacia el auto; rebote: aura rosa que late
+  u.magnet = new THREE.Group();
+  for (let k = 0; k < 3; k++) { const r = mesh(['ring', 0.92, 1, 48], bas({ color: 0xb98cff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })); r.position.y = 3 + k; u.magnet.add(r); }
+  u.bumper = mesh(['sph', 34, 14, 10], bas({ color: 0xff5ca7, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false }));
+  u.bumper.position.y = 14;
+  g.add(u.magnet, u.bumper);
   // aro del equipo (fútbol) y la bomba de la papa caliente
   u.team = mesh(['ring', 30, 37], bas({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
   u.team.position.y = 2.2;
@@ -1569,6 +1777,14 @@ function updateCar(g, c, time, isMe) {
     const k = 1 + Math.sin(time * 8) * 0.04;
     u.shield.scale.set(k, k, k);
   }
+  u.magnet.visible = !!(c.f & F.MAGNET);
+  if (u.magnet.visible) u.magnet.children.forEach((r, k) => {
+    const f = 1 - ((time * 1.2 + k / 3) % 1);            // se cierran hacia el auto
+    const R = 60 + f * 560;
+    r.scale.set(R, 1, R); r.material.opacity = 0.65 * (1 - f) + 0.05;
+  });
+  u.bumper.visible = !!(c.f & F.BUMPER);
+  if (u.bumper.visible) { const k = 1 + 0.18 * Math.abs(Math.sin(time * 9)); u.bumper.scale.set(k * 1.15, k * 0.8, k * 1.15); }
   u.warn.visible = !!(c.f & F.WARN);
   if (u.warn.visible) u.warn.material.opacity = 0.45 + 0.45 * Math.sin(time * 18);
   u.spin.visible = !!(c.f & F.SPIN);
@@ -2063,6 +2279,7 @@ const R3D = {
     if (worldRoot) { scene.remove(worldRoot); disposeTree(worldRoot); worldRoot = null; }
     for (const g of carObjs.values()) { carsGroup.remove(g); disposeTree(g); }
     carObjs.clear();
+    trackRefs = { movers: [] };
     if (!desc) return;
     applyTheme(desc.map.theme);
     worldRoot = desc.kind === 'arena' ? buildArenaScene(desc.map) : buildTrackScene(desc.map, desc.decor);
@@ -2119,6 +2336,11 @@ const R3D = {
         o.rotation.y = -Math.atan2(dz, dx);
         o.userData.rope.scale.x = len;
         o.userData.claw.position.x = len / 2 - 4;
+        // la cadena es gris y gruesa, sin garra; el gancho, soga clara con garra
+        o.userData.claw.visible = !hk.chain;
+        o.userData.rope.material.color.set(hk.chain ? 0x9aa0aa : 0xd8c08a);
+        o.userData.rope.scale.y = o.userData.rope.scale.z = hk.chain ? 2.4 : 1;
+        o.position.y = 17 + ((hk.a.z || 0) + (hk.b.z || 0)) / 2;
       }
       for (const m of S.mines) {
         const o = pools.mine.get();
@@ -2159,6 +2381,8 @@ const R3D = {
           m.scale.set(sc, sc * 0.75, sc);
         });
       }
+      // ---- lo que se mueve en la pista, según el tiempo de carrera
+      if (trackRefs.movers.length) updateMovers(W.phase === 'intro' ? 0 : W.rt || 0, time);
       // ---- minijuegos
       const gs = S.gs;
       for (const m of (gs && gs.co) || []) {
@@ -2233,6 +2457,8 @@ const R3D = {
       }
     }
     for (const k in pools) pools[k].end();
+    // en la pantalla de inicio (pista de fondo) también se mueven
+    if (!W && trackRefs.movers.length) updateMovers(time, time);
 
     updateParticles(S);
     updateSkids(S);

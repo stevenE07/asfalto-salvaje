@@ -70,6 +70,8 @@ de la vuelta. La rampa es el pedazo que quedó del puente que se cayó.
 
 | Obstáculo | Cómo funciona |
 | --- | --- |
+| ↗️ Salto en diagonal | En algunos saltos, del otro lado sólo queda piso firme en una parte (marcada con amarillo) y al costado sigue el agua: hay que salir de la rampa cruzado. Unas flechas pintadas antes avisan para dónde. |
+| 〰️ Lomas | Huellas de tierra, lomos de burro en los pueblos y montículos de nieve: a toda velocidad te hacen pegar un saltito y en el aire no doblás. |
 | 🌊 Cauce con rampa | Un río, un barranco, un río de lava, una grieta en el hielo o un canal. La rampa (lo que quedó del puente, un montículo de tierra, una chapa) te manda por el aire. **Las rampas no ocupan toda la calle**: a veces queda sólo la mitad del puente, a veces hay dos chapas a los costados o un montículo angosto en el medio; por donde no hay rampa (marcado con rayas amarillas y negras) la calle se corta y te caés. Hay que acomodarse antes. Hay que llegar **rápido**: si venís arrastrándote o cruzaste por el pasto, te quedás corto y te caés. En el aire no chocás con nadie ni te alcanzan minas ni aceite. |
 | 🌉 Puente angosto | Sobre un cañón, un abismo o el mar helado. Las barandas se cierran en embudo al entrar, pero arriba del puente no hay nada: si te salís, te caés. |
 | 🔀 Bifurcación | La calle se abre alrededor de algo: un granero, una meseta, una manzana de edificios, una fundición, un bosquecito. Los carriles se vuelven a juntar solos más adelante. |
@@ -102,6 +104,17 @@ piso, el ancho, los bordes y lo que hay alrededor:
   angosto por afuera, entre contenedores, y otro ancho por adentro.
 - **Ensanches y angostamientos:** plazas y explanadas anchísimas, desfiladeros y túneles apretados.
 
+**Lo que se mueve:** cada pista tiene algo vivo, que se mueve siempre igual (depende del reloj de la carrera), así que se puede aprender el ritmo:
+
+| Pista | Qué se mueve |
+| --- | --- |
+| Valle Verde | 🚂 Un **tren** cruza el paso a nivel del camino de tierra cada 15 segundos. Las barreras bajan y las luces titilan antes. Si te agarra, te revolea. |
+| Duna Roja | 🪨 **Rocas** que se desprenden y cruzan rodando el desfiladero. Si te pegan, trompo. |
+| Puerto Helado | 🚜 **Autoelevadores** que van y vienen por la explanada de carga. |
+| Neón Nocturno | 🚧 Un **peaje**: cuatro carriles entre cabinas, cada uno con una barrera que sube y baja a su ritmo. Hay que meterse por el que esté abierto. |
+| Infierno Oxidado | ⚙️ **Pistones** de la prensa que suben y bajan del piso, de un lado y del otro. |
+| Lago Congelado | 🧊 **Hielo fino** que se raja (titila) y después se abre: si estás arriba, te hundís. |
+
 **Las pistas**
 
 **Lo propio de cada pista:** además de su forma, cada una tiene algo que cambia cómo se maneja.
@@ -109,9 +122,9 @@ Se anuncia al empezar la ronda.
 
 | Pista | Particularidad |
 | --- | --- |
-| Valle Verde | 🌧️ **Lluvia:** llueve de a ratos (11 s de cada 22). La calle agarra menos y el pasto es barro. |
-| Duna Roja | 🌬️ **Viento:** cada tanto viene una ráfaga que te empuja de costado. Una flecha muestra para dónde sopla. |
-| Puerto Helado | ❄️ **Escarcha:** la calle se va congelando durante la ronda: al principio agarra bien y a los 30 s patina mucho. |
+| Valle Verde | 🌧️ **Lluvia:** llovizna toda la carrera, y cada 18 s un aguacero de 7 s en el que la calle agarra un 30 % menos y el pasto es barro. |
+| Duna Roja | 🌬️ **Viento:** sopla toda la carrera, girando despacio, y cada 9 s una ráfaga fuerte de 3 s. Una flecha muestra para dónde y cuánto empuja. |
+| Puerto Helado | ❄️ **Escarcha:** la calle arranca un poco congelada y en 35 s es todo hielo. |
 | Neón Nocturno | ⚡ **Franjas turbo:** flechas de neón pintadas en la calle que te dan un turbo al pasar por arriba. |
 | Infierno Oxidado | 🌋 **Erupción:** caen bombas de lava cerca de los autos. Un anillo rojo en el piso avisa dónde y cuándo. |
 | Lago Congelado | ⛸️ **Patinaje:** el freno casi no agarra y los choques entre autos empujan el doble. |
@@ -125,14 +138,21 @@ Se anuncia al empezar la ronda.
 | Infierno Oxidado | Serpentina de horquillas | Lava, pozos de lava, chatarra, un abismo, un túnel de la mina, el desvío de la fundición, otro río de lava, un desfiladero y aceite en la última horquilla. La más brava. |
 | Lago Congelado | Con el lago abierto | Una grieta abierta, una isla de pinos, el lago abierto (nevado, con bloques de hielo y agujeros de pesca), bloques de hielo sueltos, la orilla sobre el agua abierta y las cabañas. |
 
-**Trompo:** si le pegás fuerte a la **cola** de otro auto, un poco corrido hacia un costado,
-lo mandás al trompo y queda girando y mirando para el otro lado. De frente, justo al medio,
-sólo lo empujás. El escudo lo salva (se rompe y aguanta el golpe).
+**Empujones:** los choques entre autos son física pura. La fuerza se aplica en el punto donde
+se tocan: si empujás la **cola** de otro hacia la izquierda, su trompa se va de a poco hacia la
+derecha (y al revés). Mientras más sostenés el empuje, más lo cruzás; si soltás, sus gomas lo
+enderezan. Empujando justo al medio, sólo lo llevás para adelante.
 
 **Power-ups** (cajas amarillas): ⚡ Turbo · 🚀 Misil teledirigido · 💣 Mina · 🛢️ Aceite ·
 🛡️ Escudo · 💥 Onda expansiva · 🪝 Gancho ·
 🚧 Barrera (una valla de obra atrás que corta media calle 7 s; un misil la rompe) ·
-💨 Humo (una nube atrás: el que la cruza no ve casi nada). La barrera y el humo le salen más
+💨 Humo (una nube atrás: el que la cruza no ve casi nada) ·
+🔀 Intercambio (cambiás de lugar con el auto que va justo adelante; en la arena, con el que tenés de frente) ·
+⛓️ Cadena (te encadenás 5 s al auto más cercano: si uno se aleja, arrastra al otro) ·
+🧲 Imán (3 s: los autos cerca tuyo son atraídos hacia vos) ·
+🥊 Rebote (6 s: el que te choca sale despedido y vos casi ni te movés).
+
+**Rebufo:** si vas pegado atrás de otro auto (hasta ~300 de distancia, mirando para el mismo lado) andás hasta un 12 % más rápido. Se ven rayitas de aire a los costados. La barrera y el humo le salen más
 al que va adelante, para defenderse.
 
 El **🪝 gancho** es para remontar: sale casi siempre a los que van últimos y se cuelga del auto

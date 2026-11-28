@@ -173,6 +173,8 @@
   .corner button { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: rgba(10,8,20,0.6); font-size: 17px; }
   body.ingame .corner { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); right: 50%; transform: translateX(50%); opacity: .45; }
   .corner:hover, .corner:focus-within { opacity: 1 !important; }
+  .zone.inv { background: rgba(154,92,246,0.55) !important; color: #fff; animation: latir 0.5s ease-in-out infinite alternate; }
+  @keyframes latir { from { box-shadow: 0 0 0 0 rgba(154,92,246,0.9); } to { box-shadow: 0 0 22px 6px rgba(154,92,246,0.9); } }
   #btnEnd.armado { background: #b8860b; border-color: #ffd23f; width: auto; padding: 0 12px; font-size: 14px; font-weight: 700; }
   #btnQuit.armado { background: #c0392b; border-color: #ff8f80; width: auto; padding: 0 12px; font-size: 14px; font-weight: 700; }
   body.ingame.touch .corner { bottom: auto; top: 64px; right: max(10px, env(safe-area-inset-right)); transform: none; }
@@ -277,8 +279,9 @@
             <li>En la compu cada uno juega con <b>su propio teclado</b>: mirá <b>⌨️ Mis teclas</b> para elegir las tuyas.</li>
             <li>La cámara sigue al que va <b>primero</b>: hay un <b>círculo</b> alrededor y el que se queda afuera queda eliminado. Si no te ves, mirá la flecha de tu color en el borde.</li>
             <li>Ojo con la calle: hay <b>pozos</b> que se te tragan, <b>agua</b> que se cruza saltando con la rampa (hay que llegar rápido), <b>puentes</b> sin baranda y <b>bifurcaciones</b> que se vuelven a juntar.</li>
-            <li>Pegale a la <b>cola</b> de otro, medio de costado, y lo mandás al <b>trompo</b>: queda mirando para el otro lado.</li>
-            <li>Agarrá las cajas amarillas <b>?</b> y usá el power-up con el botón redondo (o ↑ / espacio): ⚡ Turbo, 🚀 Misil, 💣 Mina, 🛢️ Aceite, 🛡️ Escudo, 💥 Onda, 🪝 Gancho, 🚧 Barrera (una valla atrás que corta media calle) y 💨 Humo (una nube atrás: el que la cruza no ve nada).</li>
+            <li>Los choques son física: si empujás la <b>cola</b> de otro hacia un lado, su trompa se va de a poco para el otro. Cuanto más lo empujás, más lo cruzás.</li>
+            <li>Agarrá las cajas amarillas <b>?</b> y usá el power-up con el botón redondo (o ↑ / espacio): ⚡ Turbo, 🚀 Misil, 💣 Mina, 🛢️ Aceite, 🛡️ Escudo, 💥 Onda, 🪝 Gancho, 🚧 Barrera (una valla atrás que corta media calle), 💨 Humo (una nube atrás: el que la cruza no ve nada), 🔀 Intercambio (cambiás de lugar con el de adelante), ⛓️ Cadena (te atás al auto más cercano), 🧲 Imán (los de cerca vienen hacia vos) y 🥊 Rebote (el que te choca sale volando).</li>
+            <li>Si vas pegado <b>atrás de otro auto</b> agarrás el <b>rebufo</b> y andás más rápido.</li>
             <li>El <b>🪝 gancho</b> le sale a los que van atrás: engancha al auto de adelante y te lleva hasta él.</li>
             <li>Las cajas <b>negras</b> tienen <b>anti-poderes</b>: con el botón violeta (o E) le pegan a <b>todos</b> los demás. 🔄 les da vuelta los controles, 🪣 les tapa el parabrisas de barro, 🐌 les ahoga el motor y 🌫️ los mete en una niebla donde sólo ven su auto. El 🛡️ escudo los para.</li>
             <li>Además de las carreras hay <b>minijuegos</b>: ⚽ Fútbol, 🥋 Sumo, 🧨 Papa Caliente, 🎨 Pintura, 🪙 Monedas, ⛰️ Rey de la Colina, 🎳 Bolos y 👑 La Corona. En el modo <b>🏆 Torneo</b> cada ronda es un juego distinto.</li>

@@ -23,9 +23,13 @@
     grapple: { icon: '🪝', name: 'Gancho' },
     barrier: { icon: '🚧', name: 'Barrera' },   // una valla atrás que corta media calle
     smoke: { icon: '💨', name: 'Humo' },        // una nube atrás: el que la cruza no ve nada
+    swap: { icon: '🔀', name: 'Intercambio' },  // cambiás de lugar con el de adelante
+    chain: { icon: '⛓️', name: 'Cadena' },      // te encadenás al auto más cercano: tira de los dos
+    magnet: { icon: '🧲', name: 'Imán' },       // los que están cerca vienen hacia vos
+    bumper: { icon: '🥊', name: 'Rebote' },     // durante un rato, el que te choca sale volando
   };
   // Índices usados en las instantáneas de red (los nuevos van al final)
-  const ITEM_LIST = ['', 'roll', 'turbo', 'missile', 'mine', 'oil', 'shield', 'wave', 'grapple', 'barrier', 'smoke'];
+  const ITEM_LIST = ['', 'roll', 'turbo', 'missile', 'mine', 'oil', 'shield', 'wave', 'grapple', 'barrier', 'smoke', 'swap', 'chain', 'magnet', 'bumper'];
 
   // Anti-poderes: se agarran en las cajas negras y le pegan a todos los demás (por eso duran poco).
   const ANTIS = {
@@ -101,6 +105,7 @@
   const F = {
     ALIVE: 1, SPIN: 2, SHIELD: 4, TURBO: 8, OFFROAD: 16, SKID: 32, WARN: 64, FLASH: 128, SHIELD_LOW: 256, BRAKE: 512,
     INV: 1024, MUD: 2048, CHOKE: 4096, HOOK: 8192, AIR: 16384, SMOKE: 32768, FOG: 65536,
+    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288,
   };
 
   const api = {
