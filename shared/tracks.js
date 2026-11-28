@@ -9,9 +9,71 @@
 
   // Obstáculos de pista
   const RAMP_LEN = 120;       // la rampa que precede al agua
+  const RAMP_H = 30;          // altura de la punta de la rampa
+  const LAND_LEN = 90;        // la bajada del otro lado
   const JUMP_H = 92;          // altura del salto
   const FORK_TAPER = 130;     // cuánto tardan en abrirse las puntas de la isla
   const BRIDGE_FUNNEL = 150;  // embudo de barandas al entrar y salir del puente
+  const NARROW_FUNNEL = 220;  // lo que tardan en cerrarse las paredes del desfiladero
+  const SLALOM_GAP = 560;     // entre un corte y el siguiente: lo justo para cruzarse a fondo
+  const TAU = Math.PI * 2;
+
+  // Cada obstáculo es parte del lugar: qué hay abajo y cómo te caés.
+  // splash: 0 caída al vacío, 1 agua, 2 lava, 3 barro o arena
+  const JUMPS = {   // se cruzan saltando desde una rampa
+    rio: { fall: 'agua', splash: 1 },           // el puente de madera se cayó al río
+    barranco: { fall: 'barranco', splash: 0 },  // un barranco seco: la rampa es de tierra
+    lava: { fall: 'lava', splash: 2 },          // un río de lava con rampa de chapa
+    grieta: { fall: 'hielo', splash: 1 },       // el hielo se partió: hay que saltar el agua
+    canal: { fall: 'agua', splash: 1 },         // el puente del canal está cortado
+  };
+  const GAPS = {    // se cruzan por un puente angosto
+    canon: { fall: 'vacio', splash: 0 },
+    fiordo: { fall: 'hielo', splash: 1 },       // un muelle angosto sobre el mar helado
+    abismo: { fall: 'vacio', splash: 0 },
+  };
+  const HOLES = {   // el pozo depende del tema de la pista
+    barro: { fall: 'barro', splash: 3 },
+    arena: { fall: 'arena', splash: 3 },
+    hielo: { fall: 'hielo', splash: 1 },
+    obra: { fall: 'obra', splash: 0 },
+    lava: { fall: 'lava', splash: 2 },
+  };
+  // Tramos con otro piso: grip multiplica el agarre y max la velocidad tope
+  const SURFACES = {
+    barro: { grip: 0.72, max: 0.84 },
+    arena: { grip: 0.8, max: 0.86 },
+    hielo: { grip: 0.62, max: 1 },
+    nieve: { grip: 1.45, max: 0.92 },   // en el lago, la nieve agarra más que el hielo
+    aceite: { grip: 0.6, max: 1 },
+  };
+  // Lugares: la ruta deja de ser ruta y pasa por otra cosa. road es el medio
+  // ancho de lo que se puede manejar a fondo, wall dónde está el borde duro.
+  // open: un costado no tiene pared, tiene el mar (si pasás de edge te caés).
+  const ZONE_TAPER = 170;
+  // road y wall pueden ser un número o [izquierda, derecha]: así la calle se
+  // ensancha para un solo lado (un desvío) o se abre en una plaza.
+  const ZONES = {
+    tierra: { road: 135, wall: 215, grip: 0.86, max: 0.92 },    // camino de tierra entre alambrados
+    pueblo: { road: 128, wall: 172, grip: 1, max: 1 },          // calle de pueblo: veredas y casas
+    fabrica: { road: 230, wall: 240, grip: 0.95, max: 1 },      // patio de hormigón entre contenedores
+    tunel: { road: 140, wall: 158, grip: 1, max: 1 },           // túnel: paredes pegadas
+    costa: { road: 145, wall: 230, grip: 0.84, max: 0.92, open: true, edge: 200 },  // la orilla
+    plaza: { road: 370, wall: 390, grip: 1, max: 1, taper: 320 },        // una plaza: la calle se abre
+    explanada: { road: 440, wall: 460, grip: 1, max: 1, taper: 380 },    // un patio enorme, sin carriles
+  };
+  const ELEV_RAMP = 460;      // lo que tarda en subir (o bajar) un puente sobre la ruta
+  const ELEV_GAP = 45;        // diferencia de altura que alcanza para que dos tramos no se toquen
+  // Postes sueltos en los lugares abiertos: r es el radio de choque
+  const POSTS = {
+    bolardo: { r: 16 }, roca: { r: 46 }, hielo: { r: 40 }, arbol: { r: 26 },
+    fuente: { r: 90 }, pila: { r: 52 }, palmera: { r: 22 }, farol: { r: 12 },
+  };
+  // Lo que corta media calle en un tramo de obstáculos: largo a lo largo de la pista
+  const BLOCKS = {
+    troncos: { len: 34 }, rocas: { len: 84 }, contenedores: { len: 70 },
+    obra: { len: 30 }, chatarra: { len: 76 }, hielo: { len: 64 },
+  };
 
   const THEMES = {
     valle: {
@@ -19,101 +81,220 @@
       wallA: '#f2f2f2', wallB: '#d93a3a', curbA: '#d8333a', curbB: '#f5f5f5',
       road: '#4b4e57', line: 'rgba(255,255,255,0.45)', edge: 'rgba(255,255,255,0.8)',
       decor: ['tree', 'tree', 'tree', 'bush', 'flowers'], grip: 1.0,   // agarre del asfalto (1 = seco)
+      hole: 'barro',
     },
     duna: {
       ground: '#d9a35b', dots: ['#e5b16c', '#cc9450', '#efc184'], runoff: '#ecc88f',
       wallA: '#8a5a3a', wallB: '#f1dcb5', curbA: '#b8432c', curbB: '#f7e8ca',
       road: '#5d524a', line: 'rgba(255,240,210,0.45)', edge: 'rgba(255,240,210,0.75)',
       decor: ['cactus', 'rock', 'rock', 'cactus', 'skull'], grip: 0.93,  // arena suelta
+      hole: 'arena',
     },
     hielo: {
       ground: '#e6eff6', dots: ['#ffffff', '#d4e2ee', '#f1f7fb'], runoff: '#cddfeb',
       wallA: '#2f6fb3', wallB: '#ffffff', curbA: '#2f6fb3', curbB: '#ffffff',
       road: '#5a6571', line: 'rgba(255,255,255,0.5)', edge: 'rgba(255,255,255,0.85)',
       decor: ['pine', 'pine', 'pine', 'ice', 'snowman'], grip: 0.76,  // hielo
+      hole: 'hielo',
     },
     neon: {
       ground: '#1b1730', dots: ['#241e40', '#16122a', '#2c2550'], runoff: '#2a2347',
       wallA: '#ff3fd2', wallB: '#3ff0ff', curbA: '#ff3fd2', curbB: '#221c3c',
       road: '#2c2e3c', line: 'rgba(63,240,255,0.55)', edge: 'rgba(255,63,210,0.8)',
       decor: ['building', 'building', 'lamp', 'building'], grip: 0.97, night: true,
+      hole: 'obra',
     },
     hardcore: {
       ground: '#2e2024', dots: ['#3a282c', '#26191d', '#44312f'], runoff: '#4a3430',
       wallA: '#f2c230', wallB: '#1d1517', curbA: '#e05a1f', curbB: '#241a1c',
       road: '#35303a', line: 'rgba(255,190,80,0.5)', edge: 'rgba(255,190,80,0.75)',
       decor: ['rock', 'rock', 'skull', 'cactus', 'rock'], grip: 0.9,
+      hole: 'lava',
     },
     lago: {
       ground: '#bcd9e8', dots: ['#d6e9f3', '#a9cadd', '#e8f4fa'], runoff: '#9fc3d8',
       wallA: '#1f4f7a', wallB: '#dff1fb', curbA: '#1f4f7a', curbB: '#dff1fb',
       road: '#8fb6cc', line: 'rgba(255,255,255,0.6)', edge: 'rgba(255,255,255,0.9)',
       decor: ['pine', 'ice', 'ice', 'snowman', 'ice'], grip: 0.55,  // hielo pulido: casi no agarra
+      hole: 'hielo',
     },
     fabrica: {
       ground: '#5b6068', dots: ['#646a73', '#525760', '#6c727b'], runoff: '#5b6068',
       wallA: '#f2c230', wallB: '#26282c', road: '#5b6068', grip: 0.95,
     },
+    cancha: {
+      ground: '#3f9a45', dots: ['#46a34c', '#3a9140', '#4caa52'], runoff: '#3f9a45',
+      wallA: '#f5f5f5', wallB: '#2f6db5', road: '#3f9a45', grip: 1,
+    },
+    sumo: {
+      ground: '#b9a27a', dots: ['#c4ad84', '#ad9670', '#cdb88f'], runoff: '#b9a27a',
+      wallA: '#e05a1f', wallB: '#2a1a16', road: '#b9a27a', grip: 1,
+    },
+    lienzo: {
+      ground: '#e9e4d8', dots: ['#f1ece0', '#e1dccf', '#ece7db'], runoff: '#e9e4d8',
+      wallA: '#2a2a30', wallB: '#f5f5f5', road: '#e9e4d8', grip: 1,
+    },
+    bolera: {
+      ground: '#c9a26a', dots: ['#d1ab74', '#c09862', '#d6b47e'], runoff: '#c9a26a',
+      wallA: '#e03a3a', wallB: '#f5f5f5', road: '#c9a26a', grip: 1,
+    },
+    castillo: {
+      ground: '#8a8f7a', dots: ['#949984', '#80856f', '#9ca18b'], runoff: '#8a8f7a',
+      wallA: '#c9a227', wallB: '#5a4a6a', road: '#8a8f7a', grip: 1,
+    },
+    boveda: {
+      ground: '#3a3348', dots: ['#433b52', '#332d40', '#4a4159'], runoff: '#3a3348',
+      wallA: '#e8b830', wallB: '#2a2436', road: '#3a3348', grip: 1,
+    },
   };
 
+  // Cada pista cuenta algo y tiene su forma: un 8 que pasa por arriba de sí
+  // mismo, un rulo de autopista, una serpentina de horquillas, plazas que se
+  // abren, explanadas sin carriles, desvíos con un camino corto y otro largo.
+  //   water   un cauce que cruza el mapa; se salta desde una rampa (k: JUMPS)
+  //   bridge  un puente angosto sobre un cañón o el mar (k: GAPS)
+  //   fork    la calle se abre alrededor de algo (k: granero, meseta, manzana,
+  //           fundicion, pinos, fuente); off la corre para un costado
+  //   slalom  media calle cortada, un lado y después el otro (k: BLOCKS)
+  //   narrow  las paredes se cierran (k: roca, muro)
+  //   surface un tramo con otro piso (k: SURFACES)
+  //   zone    otro lugar: cambia el piso, el ancho y los bordes (k: ZONES)
+  //   post    algo suelto en el medio, para esquivar (k: POSTS)
+  //   hole    un pozo; cómo es depende del tema
+  // elev: tramos que suben en un puente para pasar por arriba de otra parte de la vuelta.
   const TRACK_DEFS = [
     {
-      name: 'Valle Verde', theme: 'valle',
-      points: [[0, 0], [1800, -200], [3000, 0], [3600, 700], [3300, 1500], [2400, 1600], [1800, 1100], [1100, 1500], [300, 1700], [-500, 1200], [-600, 400]],
+      // Un 8: la ruta del valle cruza dos veces el mismo lugar, una por abajo y
+      // otra por el puente. Río con el puente caído, camino de tierra por el
+      // bosque con troncos y barro, el pueblo, la rotonda de la plaza con la
+      // fuente y el granero.
+      name: 'Valle Verde', theme: 'valle', trait: 'lluvia',
+      points: [[0, 0], [720, -720], [1600, -1040], [2400, -880], [2800, -240], [2640, 480], [2160, 1000], [1040, 840], [0, 0], [-720, -720], [-1680, -1000], [-2640, -720], [-2880, 0], [-2640, 720], [-1920, 1040], [-1040, 840]],
+      start: [-1500, 950],
+      elev: [{ at: 0.556, len: 1920, h: 72 }],     // el puente sobre la ruta
       features: [
-        { t: 'water', at: 0.17, len: 240 },
-        { t: 'hole', at: 0.55, lat: -78, r: 62 },
-        { t: 'hole', at: 0.57, lat: 82, r: 62 },
+        { t: 'water', k: 'rio', at: 0.05, len: 240, ramps: [[70, 95]] },   // del puente quedó sólo la mitad derecha
+        { t: 'zone', k: 'tierra', at: 0.16, len: 3800 },     // del asfalto al camino del bosque
+        { t: 'slalom', k: 'troncos', at: 0.19, n: 4 },
+        { t: 'surface', k: 'barro', at: 0.33, len: 1000 },
+        { t: 'hole', at: 0.35, lat: -78, r: 60 },
+        { t: 'hole', at: 0.375, lat: 80, r: 60 },
+        { t: 'zone', k: 'pueblo', at: 0.43, len: 1700 },     // el pueblo, antes de subir al puente
+        { t: 'zone', k: 'plaza', at: 0.70, len: 1500 },      // la plaza se abre en una rotonda
+        { t: 'fork', k: 'fuente', at: 0.722, len: 840, w: 150, taper: 280 },
+        { t: 'fork', k: 'granero', at: 0.84, len: 720, w: 62 },
       ],
     },
     {
-      name: 'Duna Roja', theme: 'duna',
+      // Desierto: un barranco seco a la salida, médanos con arenas movedizas,
+      // una huella de tierra, un desfiladero, el pueblo y la plaza del oasis
+      // (la calle se abre alrededor del ojo de agua), un derrumbe y otro barranco.
+      name: 'Duna Roja', theme: 'duna', trait: 'viento',
       points: [[0, 0], [2400, -100], [3000, 400], [2700, 1000], [1800, 900], [1400, 1400], [2000, 2000], [3200, 2100], [3500, 2700], [2800, 3100], [800, 3000], [-200, 2400], [-400, 1200]],
       features: [
-        { t: 'hole', at: 0.18, lat: 0, r: 72 },
-        { t: 'fork', at: 0.45, len: 760, w: 56 },
-        { t: 'water', at: 0.66, len: 230 },
+        { t: 'water', k: 'barranco', at: 0.05, len: 260, ramps: [[-95, 70], [95, 70]] },   // dos montículos, el medio se desmoronó
+        { t: 'surface', k: 'arena', at: 0.105, len: 1050 },
+        { t: 'hole', at: 0.125, lat: -72, r: 62 },
+        { t: 'hole', at: 0.15, lat: 74, r: 56 },
+        { t: 'zone', k: 'tierra', at: 0.205, len: 2000 },    // una huella de tierra en el desierto
+        { t: 'narrow', k: 'roca', at: 0.365, len: 800, w: 112 },
+        { t: 'zone', k: 'pueblo', at: 0.44, len: 1400 },     // el pueblo del oasis
+        { t: 'zone', k: 'plaza', at: 0.585, len: 1900 },     // y su plaza, abierta alrededor del agua
+        { t: 'fork', k: 'oasis', at: 0.61, len: 1150, w: 160, taper: 320 },
+        { t: 'slalom', k: 'rocas', at: 0.72, n: 4, first: 1 },
+        { t: 'water', k: 'barranco', at: 0.875, len: 240, ramps: [[0, 80]] },   // un solo montículo en el medio
       ],
     },
     {
-      name: 'Puerto Helado', theme: 'hielo',
+      // Puerto: a la salida el hielo de la dársena se partió, un muelle angosto
+      // cruza el fiordo, la explanada de carga es enorme y sin carriles (hay que
+      // abrirse paso entre las pilas de contenedores), la costa abierta al mar,
+      // el dique congelado y agujereado y el pueblo de pescadores.
+      name: 'Puerto Helado', theme: 'hielo', trait: 'escarcha',
       points: [[0, 0], [1500, -300], [2800, 0], [3400, 800], [2900, 1500], [3300, 2200], [2700, 2900], [1600, 2850], [1150, 2200], [600, 2000], [100, 2500], [-600, 2200], [-500, 1000]],
       features: [
-        { t: 'bridge', at: 0.30, len: 420, w: 78 },
-        { t: 'hole', at: 0.66, lat: -72, r: 60 },
+        { t: 'water', k: 'grieta', at: 0.035, len: 210, ramps: [[-40, 125]] },   // el hielo se levantó de un lado
+        { t: 'bridge', k: 'fiordo', at: 0.185, len: 520, w: 76 },
+        { t: 'zone', k: 'explanada', at: 0.235, len: 2050, grip: 1.2 },   // hormigón seco: agarra
+        { t: 'post', k: 'pila', at: 0.27, lat: -200 },
+        { t: 'post', k: 'pila', at: 0.295, lat: 170 },
+        { t: 'post', k: 'pila', at: 0.32, lat: -60 },
+        { t: 'post', k: 'pila', at: 0.345, lat: 250 },
+        { t: 'post', k: 'pila', at: 0.37, lat: -240 },
+        { t: 'zone', k: 'costa', at: 0.44, len: 1500, side: -1 },   // la costa: de un lado, el mar
+        // (el dique ya no tiene un tramo de hielo aparte: con la escarcha se congela toda la pista)
+        { t: 'hole', at: 0.63, lat: 84, r: 58 },   // el dique está roto del lado de adentro de la curva
+        { t: 'hole', at: 0.655, lat: 70, r: 50 },
+        { t: 'zone', k: 'pueblo', at: 0.75, len: 1900 },     // el pueblo de pescadores
       ],
     },
     {
-      name: 'Neón Nocturno', theme: 'neon',
-      points: [[0, 0], [2000, 0], [2400, 300], [2400, 1200], [2800, 1600], [3600, 1600], [3900, 2000], [3700, 2700], [2000, 2800], [1600, 2400], [1500, 1600], [1000, 1300], [300, 1500], [-300, 1000], [-300, 300]],
+      // Ciudad de noche: la avenida pasa por abajo de un rulo de autopista que
+      // da la vuelta y la cruza por arriba. Un túnel, el callejón, obras, la
+      // plaza con la manzana en el medio, aceite, una obra en la entrada del
+      // puente y el canal con el puente cortado.
+      name: 'Neón Nocturno', theme: 'neon', trait: 'turbo',
+      points: [[0, 0], [2000, 0], [2900, 400], [2700, 1100], [2000, 1000], [1800, 300], [1700, -900], [1600, -1700], [400, -1700], [-600, -1500], [-1200, -700], [-700, 0]],
+      start: [800, 0],
+      elev: [{ at: 0.32, len: 1920, h: 72 }],      // el rulo de la autopista
       features: [
-        { t: 'fork', at: 0.26, len: 700, w: 54 },
-        { t: 'water', at: 0.54, len: 240 },
-        { t: 'hole', at: 0.84, lat: 74, r: 58 },
+        // franjas turbo: en la avenida, arriba de la autopista y antes del aceite
+        { t: 'pad', at: 0.025 }, { t: 'pad', at: 0.10 }, { t: 'pad', at: 0.36 }, { t: 'pad', at: 0.42 }, { t: 'pad', at: 0.775 },
+        { t: 'zone', k: 'tunel', at: 0.15, len: 1000 },      // el túnel que baja al rulo
+        { t: 'narrow', k: 'muro', at: 0.49, len: 600, w: 118 },
+        { t: 'slalom', k: 'obra', at: 0.575, n: 3 },
+        { t: 'zone', k: 'plaza', at: 0.68, len: 1400 },
+        { t: 'fork', k: 'manzana', at: 0.70, len: 800, w: 140, taper: 260 },
+        { t: 'surface', k: 'aceite', at: 0.80, len: 700 },
+        // la obra está en la entrada del puente: hay que pasar por el medio y ya
+        // quedás derecho para la rampa
+        { t: 'hole', at: 0.92, lat: 82, r: 54 },
+        { t: 'water', k: 'canal', at: 0.945, len: 240, ramps: [[-70, 90]] },   // quedó la mano izquierda del puente
       ],
     },
     {
-      // La pista brava: tiene de todo y casi no deja respirar.
-      name: 'Infierno Oxidado', theme: 'hardcore',
-      points: [[0, 0], [1600, 0], [2600, 300], [3200, 1000], [3000, 1800], [2200, 2300], [1200, 2200], [600, 2600], [-400, 2400], [-800, 1600], [-600, 700]],
+      // La pista brava: la serpentina que baja por el volcán, cuatro tramos
+      // paralelos unidos por horquillas. Lava, chatarra, el abismo, la mina, y
+      // en la fundición un desvío: un pasillo angosto por afuera o el patio.
+      name: 'Infierno Oxidado', theme: 'hardcore', trait: 'volcan',
+      points: [[2200, 0], [2410, -56], [2564, -210], [2620, -420], [2564, -630], [2410, -784], [2200, -840], [400, -840], [190, -896], [36, -1050], [-20, -1260], [36, -1470], [190, -1624], [400, -1680], [2200, -1680], [3300, -1500], [3900, -600], [3700, 400], [2400, 850], [600, 850], [388, 793], [232, 638], [175, 425], [232, 213], [388, 57], [600, 0]],
+      start: [1300, 0],
       features: [
-        { t: 'water', at: 0.09, len: 250 },
-        { t: 'hole', at: 0.26, lat: -84, r: 64 },
-        { t: 'hole', at: 0.28, lat: 88, r: 64 },
-        { t: 'bridge', at: 0.36, len: 460, w: 72 },
-        { t: 'water', at: 0.53, len: 240 },
-        { t: 'fork', at: 0.62, len: 820, w: 60 },
-        { t: 'hole', at: 0.80, lat: 0, r: 72 },
+        { t: 'water', k: 'lava', at: 0.165, len: 250, ramps: [[-100, 65], [100, 65]] },   // dos chapas, una por mano
+        // un pozo de lava justo en el medio: por eso las chapas están a los costados
+        { t: 'hole', at: 0.225, lat: 0, r: 70 },
+        { t: 'slalom', k: 'chatarra', at: 0.355, n: 3 },
+        { t: 'bridge', k: 'abismo', at: 0.445, len: 480, w: 72 },
+        { t: 'zone', k: 'tunel', at: 0.50, len: 900 },       // un túnel de la mina
+        // el desvío: la calle se abre para afuera y la fundición queda en el medio
+        { t: 'zone', k: 'fabrica', at: 0.575, len: 1700, wall: [520, 240], road: [500, 230], taper: 300 },
+        { t: 'fork', k: 'fundicion', at: 0.597, len: 1000, w: 100, off: -230, taper: 260 },
+        { t: 'water', k: 'lava', at: 0.725, len: 230, ramps: [[0, 75]] },   // una chapa angosta en el medio
+        { t: 'narrow', k: 'roca', at: 0.77, len: 620, w: 110 },
+        { t: 'hole', at: 0.835, lat: 0, r: 70 },
+        { t: 'surface', k: 'aceite', at: 0.87, len: 700 },
       ],
     },
     {
-      // Hielo pulido: el tema 'lago' agarra la mitad que el asfalto seco.
-      name: 'Lago Congelado', theme: 'lago',
+      // Hielo pulido: el tema 'lago' agarra la mitad que el asfalto seco. Una
+      // grieta abierta, una isla de pinos, el lago abierto (sin carriles, con
+      // bloques de hielo sueltos), agujeros de pesca, la orilla y las cabañas.
+      name: 'Lago Congelado', theme: 'lago', trait: 'patin',
       points: [[0, 0], [1400, -200], [2600, 100], [3200, 800], [2900, 1600], [2000, 1900], [1000, 1700], [200, 2000], [-600, 1500], [-700, 600]],
       features: [
-        { t: 'fork', at: 0.33, len: 680, w: 55 },
-        { t: 'hole', at: 0.50, lat: -74, r: 60 },
-        { t: 'water', at: 0.67, len: 230 },
+        { t: 'water', k: 'grieta', at: 0.08, len: 230, ramps: [[60, 110]] },
+        { t: 'fork', k: 'pinos', at: 0.2, len: 680, w: 60 },
+        { t: 'zone', k: 'explanada', at: 0.30, len: 1500, grip: 1.45 },   // el lago abierto, con nieve encima: agarra más
+        // bloques de hielo sueltos y el campamento de pesca, en el medio del lago
+        { t: 'post', k: 'hielo', at: 0.335, lat: 150 },
+        { t: 'hole', at: 0.355, lat: -250, r: 58 },
+        { t: 'post', k: 'hielo', at: 0.375, lat: -20 },
+        { t: 'hole', at: 0.395, lat: 240, r: 56 },
+        { t: 'post', k: 'hielo', at: 0.415, lat: -200 },
+        // en el hielo hace falta más lugar: más separados y sin llegar al medio
+        { t: 'slalom', k: 'hielo', at: 0.545, n: 3, gap: 760, reach: -30 },
+        { t: 'zone', k: 'costa', at: 0.73, len: 1300, side: -1 },  // la orilla del hielo, sobre el agua abierta
+        { t: 'zone', k: 'pueblo', at: 0.88, len: 700 },      // las cabañas del lago
       ],
     },
   ];
@@ -128,6 +309,46 @@
       name: 'Plaza de Hierro', theme: 'fabrica', w: 2800, h: 1800,
       circles: [[1400, 900, 110]],
       rects: [[560, 380, 320, 70], [1920, 380, 320, 70], [560, 1350, 320, 70], [1920, 1350, 320, 70], [1365, 180, 70, 260], [1365, 1360, 70, 260]],
+    },
+    // ---- canchas de los minijuegos (game dice para cuál es cada una)
+    {
+      // fútbol de autos: un arco en cada punta (goal = alto del arco)
+      name: 'Estadio Chapa', theme: 'cancha', game: 'futbol', w: 2600, h: 1500, goal: 580,
+      circles: [], rects: [],
+    },
+    {
+      // sumo: una plataforma redonda sin paredes que se va achicando
+      name: 'Plataforma del Volcán', theme: 'sumo', game: 'sumo', w: 2400, h: 2400, round: 950,
+      circles: [], rects: [],
+    },
+    {
+      name: 'Patio de la Bomba', theme: 'fabrica', game: 'papa', w: 2400, h: 1600,
+      circles: [[700, 520, 80], [1700, 520, 80], [700, 1080, 80], [1700, 1080, 80]],
+      rects: [[1150, 740, 100, 120]],
+    },
+    {
+      name: 'El Lienzo', theme: 'lienzo', game: 'pintura', w: 2400, h: 1500,
+      circles: [[600, 750, 70], [1800, 750, 70], [1200, 380, 60], [1200, 1120, 60]],
+      rects: [],
+    },
+    {
+      name: 'La Colina', theme: 'valle', game: 'zona', w: 2600, h: 1700,
+      circles: [[650, 450, 70], [1950, 450, 70], [650, 1250, 70], [1950, 1250, 70]],
+      rects: [[1240, 160, 120, 60], [1240, 1480, 120, 60]],
+    },
+    {
+      name: 'La Bolera', theme: 'bolera', game: 'bolos', w: 2600, h: 1600,
+      circles: [], rects: [],
+    },
+    {
+      name: 'El Castillo', theme: 'castillo', game: 'corona', w: 2600, h: 1700,
+      circles: [[1300, 850, 110]],
+      rects: [[500, 380, 70, 300], [2030, 380, 70, 300], [500, 1020, 70, 300], [2030, 1020, 70, 300]],
+    },
+    {
+      name: 'La Bóveda', theme: 'boveda', game: 'monedas', w: 2600, h: 1700,
+      circles: [[1300, 850, 120]],
+      rects: [[500, 400, 260, 60], [1840, 400, 260, 60], [500, 1240, 260, 60], [1840, 1240, 260, 60]],
     },
   ];
 
@@ -199,23 +420,87 @@
       minX = Math.min(minX, xs[i]); maxX = Math.max(maxX, xs[i]);
       minY = Math.min(minY, ys[i]); maxY = Math.max(maxY, ys[i]);
     }
-    // Línea de largada: el tramo más recto cerca del inicio
+    // Línea de largada: la que pide la pista, o el tramo más recto
     let startIdx = 0, best = -1;
-    for (let i = 0; i < N; i++) {
-      let straight = 0;
-      for (let k = -14; k <= 24; k++) {
-        const j = (i + k + N) % N;
-        straight += tx[i] * tx[j] + ty[i] * ty[j];
+    if (def.start) {
+      let bd = Infinity;
+      for (let i = 0; i < N; i++) {
+        const d = (xs[i] - def.start[0]) ** 2 + (ys[i] - def.start[1]) ** 2;
+        if (d < bd) { bd = d; startIdx = i; }
       }
-      if (straight > best + 0.5) { best = straight; startIdx = i; }
+    } else {
+      for (let i = 0; i < N; i++) {
+        let straight = 0;
+        for (let k = -14; k <= 24; k++) {
+          const j = (i + k + N) % N;
+          straight += tx[i] * tx[j] + ty[i] * ty[j];
+        }
+        if (straight > best + 0.5) { best = straight; startIdx = i; }
+      }
     }
     const T = {
-      kind: 'track', name: def.name, theme: THEMES[def.theme], themeKey: def.theme,
+      kind: 'track', name: def.name, theme: THEMES[def.theme], themeKey: def.theme, trait: def.trait || null,
       N, L: cum[N], cum, xs, ys, tx, ty, startIdx, feats: [],
       bounds: { minX: minX - 700, minY: minY - 700, maxX: maxX + 700, maxY: maxY + 700 },
     };
+    buildElev(T, def.elev || []);
     T.feats = buildFeats(T, def.features || []);
+    // hasta dónde llega el borde en cada muestra (las plazas son más anchas)
+    T.wmax = new Float32Array(N).fill(WALL);
+    for (const f of T.feats) {
+      if (f.t !== 'zone') continue;
+      for (let i = 0; i < N; i++) {
+        const d = spanAt(T, T.cum[i], f);
+        if (d >= 0) T.wmax[i] = Math.max(T.wmax[i], zoneWall(f, d, -1), zoneWall(f, d, 1));
+      }
+    }
     return T;
+  }
+
+  // Bordes [izquierdo, derecho] en ese punto de la vuelta (lugares y desfiladeros)
+  function trackWalls(T, s) {
+    let L = WALL, R = WALL;
+    for (const f of T.feats || []) {
+      if (f.t !== 'zone' && f.t !== 'narrow') continue;
+      const d = spanAt(T, s, f);
+      if (d < 0) continue;
+      if (f.t === 'narrow') { const h = narrowHalf(f, d); L = Math.min(L, h); R = Math.min(R, h); } else { L = zoneWall(f, d, -1); R = zoneWall(f, d, 1); }
+    }
+    return [L, R];
+  }
+
+  // ------------------------------------------------------------- alturas
+  // Donde la pista se cruza con sí misma, uno de los dos tramos pasa por
+  // arriba en un puente: sube, cruza y vuelve a bajar.
+  function buildElev(T, list) {
+    const N = T.N, base = T.cum[T.startIdx];
+    T.elev = new Float32Array(N);
+    T.under = new Uint8Array(N);     // tramo de abajo, con un puente encima
+    T.ups = list.map((e) => ({ s0: ((base + e.at * T.L) % T.L + T.L) % T.L, len: e.len, h: e.h || 72 }));
+    if (!T.ups.length) return;
+    for (let i = 0; i < N; i++) {
+      for (const u of T.ups) {
+        const d = spanAt(T, T.cum[i], u);
+        if (d >= 0) T.elev[i] = Math.max(T.elev[i], u.h * smooth01(Math.min(d, u.len - d) / ELEV_RAMP));
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (T.elev[i] > 5) continue;
+      for (let j = 0; j < N; j++) {
+        if (T.elev[j] < ELEV_GAP) continue;
+        if ((T.xs[i] - T.xs[j]) ** 2 + (T.ys[i] - T.ys[j]) ** 2 < (WALL * 2) ** 2) { T.under[i] = 1; break; }
+      }
+    }
+  }
+  // Altura de la pista en ese punto de la vuelta
+  function elevAt(T, s) {
+    if (!T.ups || !T.ups.length) return 0;
+    let e = 0;
+    for (const u of T.ups) {
+      const d = spanAt(T, s, u);
+      if (d >= 0) e = Math.max(e, u.h * smooth01(Math.min(d, u.len - d) / ELEV_RAMP));
+    }
+    return e;
   }
 
   // ------------------------------------------------------------- obstáculos
@@ -224,18 +509,131 @@
   function buildFeats(T, list) {
     const base = T.cum[T.startIdx];
     const wrap = (s) => ((s % T.L) + T.L) % T.L;
-    return list.map((f) => {
+    const out = [];
+    for (const f of list) {
       const s0 = wrap(base + f.at * T.L);
       if (f.t === 'hole') {
         const p = pointAt(T, s0), lat = f.lat || 0;
-        return { t: 'hole', s: s0, lat, r: f.r || 64, x: p.x + p.nx * lat, y: p.y + p.ny * lat };
+        const k = T.theme.hole || 'barro', H = HOLES[k];
+        out.push({ t: 'hole', k, s: s0, lat, r: f.r || 64, x: p.x + p.nx * lat, y: p.y + p.ny * lat, fall: H.fall, splash: H.splash });
+      } else if (f.t === 'water') {
+        const len = f.len || 240, k = JUMPS[f.k] ? f.k : 'rio', J = JUMPS[k];
+        out.push({
+          t: 'water', k, s0, len, fall: J.fall, splash: J.splash,
+          // las rampas no ocupan toda la calle: [centro, medio ancho]. Por donde
+          // no hay rampa, la calle termina en el cauce.
+          ramps: (f.ramps || [[0, ROAD + 8]]).map(([lat, hw]) => ({ lat, hw })),
+          ramp: { t: 'ramp', s0: wrap(s0 - RAMP_LEN), len: RAMP_LEN },
+          land: { t: 'land', s0: wrap(s0 + len), len: LAND_LEN },
+          band: makeBand(T, s0 + len / 2, len / 2, k),
+        });
+      } else if (f.t === 'bridge') {
+        const len = f.len || 420, k = GAPS[f.k] ? f.k : 'canon', G = GAPS[k];
+        out.push({
+          t: 'bridge', k, s0, len, w: f.w || 72, fall: G.fall, splash: G.splash,
+          band: makeBand(T, s0 + len / 2, len / 2 - BRIDGE_FUNNEL, k),
+        });
+      } else if (f.t === 'slalom') {
+        // se corta media calle de un lado y, más adelante, del otro: hay que zigzaguear
+        const k = BLOCKS[f.k] ? f.k : 'obra', B = BLOCKS[k];
+        const n = Math.max(2, f.n || 3), reach = f.reach || 0;
+        const sp = f.gap || SLALOM_GAP;
+        let side = f.first || -1;
+        for (let i = 0; i < n; i++) {
+          out.push({
+            t: 'block', k, s0: wrap(s0 + i * sp), len: B.len, side, i,
+            la: side < 0 ? -1e4 : -reach, lb: side < 0 ? reach : 1e4,
+          });
+          side = -side;
+        }
+      } else if (f.t === 'narrow') {
+        out.push({ t: 'narrow', k: f.k || 'roca', s0, len: f.len || 600, w: f.w || 115 });
+      } else if (f.t === 'surface') {
+        const k = SURFACES[f.k] ? f.k : 'barro';
+        out.push({ t: 'surface', k, s0, len: f.len || 800, grip: SURFACES[k].grip, max: SURFACES[k].max });
+      } else if (f.t === 'fork') {
+        // off corre la isla para un costado: un camino corto y apretado y otro largo
+        out.push({ t: 'fork', k: f.k || 'granero', s0, len: f.len || 400, w: f.w || 72, off: f.off || 0, taper: f.taper || FORK_TAPER });
+      } else if (f.t === 'zone') {
+        const k = ZONES[f.k] ? f.k : 'tierra', Z = ZONES[k];
+        const helado = T.themeKey === 'hielo' || T.themeKey === 'lago';
+        const par = (v) => (Array.isArray(v) ? v : [v, v]);
+        const road = par(f.road != null ? f.road : Z.road), wall = par(f.wall != null ? f.wall : Z.wall);
+        out.push(Object.assign({}, Z, {
+          grip: f.grip != null ? f.grip : Z.grip,
+          t: 'zone', k, s0, len: f.len || 1200, side: f.side || 1, fall: helado ? 'hielo' : 'agua', splash: 1,
+          roadL: road[0], roadR: road[1], wallL: wall[0], wallR: wall[1], taper: f.taper || Z.taper || ZONE_TAPER,
+        }));
+      } else if (f.t === 'pad') {
+        out.push({ t: 'pad', s0, len: f.len || 70 });   // franja turbo
+      } else if (f.t === 'post') {
+        const k = POSTS[f.k] ? f.k : 'bolardo', p = pointAt(T, s0), lat = f.lat || 0;
+        out.push({ t: 'post', k, s: s0, lat, r: f.r || POSTS[k].r, x: p.x + p.nx * lat, y: p.y + p.ny * lat });
       }
-      if (f.t === 'water') {
-        const len = f.len || 240;
-        return { t: 'water', s0, len, ramp: { t: 'ramp', s0: wrap(s0 - RAMP_LEN), len: RAMP_LEN } };
+    }
+    return out;
+  }
+
+  // Cuánto se entró en el lugar: 0 en la puerta, 1 adentro (las puntas se mezclan)
+  function zoneK(f, d) { return smooth01(Math.min(d, f.len - d) / (f.taper || ZONE_TAPER)); }
+  // sg: -1 el costado izquierdo (lat < 0), 1 el derecho
+  function zoneRoad(f, d, sg) { return ROAD + ((sg < 0 ? f.roadL : f.roadR) - ROAD) * zoneK(f, d); }
+  function zoneWall(f, d, sg) { return WALL + ((sg < 0 ? f.wallL : f.wallR) - WALL) * zoneK(f, d); }
+  // ¿Ese punto está en el mar de una costa? (para no plantar árboles en el agua)
+  function seaAt(T, x, y) {
+    for (const f of T.feats || []) {
+      if (f.t !== 'zone' || !f.open) continue;
+      const i0 = pointAt(T, f.s0).seg, n = Math.ceil(f.len / STEP);
+      let best = Infinity, bi = -1;
+      for (let k = 0; k <= n; k += 2) {
+        const i = (i0 + k) % T.N, d = (x - T.xs[i]) ** 2 + (y - T.ys[i]) ** 2;
+        if (d < best) { best = d; bi = i; }
       }
-      return { t: f.t, s0, len: f.len || 400, w: f.w || 72 };
-    });
+      if (bi < 0 || best > (WALL + 520) ** 2) continue;
+      const lat = (x - T.xs[bi]) * -T.ty[bi] + (y - T.ys[bi]) * T.tx[bi];
+      if (lat * f.side > f.edge - 30) return true;
+    }
+    return false;
+  }
+
+  // El cauce de un río (o un cañón) sigue de largo por el paisaje a los dos
+  // lados de la pista, hasta perderse en el horizonte.
+  function makeBand(T, sMid, hw, k) {
+    const p = pointAt(T, sMid), B = T.bounds;
+    const b = { k, x: p.x, y: p.y, ux: p.ux, uy: p.uy, nx: p.nx, ny: p.ny, hw: Math.max(40, hw), ext: [0, 0], ph: (sMid * 0.0137) % TAU };
+    for (let side = 0; side < 2; side++) {
+      const sg = side ? 1 : -1;
+      let a = WALL;
+      while (a < 7000) {
+        const x = p.x + p.nx * a * sg, y = p.y + p.ny * a * sg;
+        if (x < B.minX - 1500 || x > B.maxX + 1500 || y < B.minY - 1500 || y > B.maxY + 1500) break;
+        a += 100;
+      }
+      b.ext[side] = a;
+    }
+    return b;
+  }
+  // Lejos de la pista el cauce serpentea y cambia de ancho; pegado a la pista
+  // es recto, así coincide con el tramo de la simulación.
+  function bandFar(a) { return smooth01((Math.abs(a) - WALL - 60) / 700); }
+  function bandShift(b, a) { return bandFar(a) * (80 * Math.sin(a / 650 + b.ph) + 35 * Math.sin(a / 260 + b.ph * 2)); }
+  function bandHalf(b, a) { return b.hw * (1 + 0.3 * bandFar(a) * Math.sin(a / 420 + b.ph * 3)); }
+  function bandHit(b, x, y, m) {
+    const dx = x - b.x, dy = y - b.y;
+    const a = dx * b.nx + dy * b.ny;
+    if (a < -b.ext[0] - m || a > b.ext[1] + m) return false;
+    return Math.abs(dx * b.ux + dy * b.uy - bandShift(b, a)) < bandHalf(b, a) + m;
+  }
+  // ¿Hay un río o un cañón en ese punto del paisaje? (para no plantar árboles adentro)
+  function sceneryAt(T, x, y, m) {
+    for (const f of T.feats || []) if (f.band && bandHit(f.band, x, y, m || 0)) return true;
+    return seaAt(T, x, y);
+  }
+
+  // Ancho del desfiladero: se cierra de a poco al entrar y se abre al salir.
+  function narrowHalf(f, d) {
+    const t = smooth01(Math.min(d, f.len - d) / NARROW_FUNNEL);
+    return WALL + (f.w - WALL) * t;
   }
 
   // Cuánto llevás recorrido dentro del tramo, o -1 si el punto quedó afuera.
@@ -247,7 +645,7 @@
   }
   const smooth01 = (t) => { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); };
   // La isla de la bifurcación nace y muere en punta para que no te clave de golpe.
-  const forkHalf = (f, d) => f.w * smooth01(Math.min(d, f.len - d) / FORK_TAPER);
+  const forkHalf = (f, d) => f.w * smooth01(Math.min(d, f.len - d) / (f.taper || FORK_TAPER));
   // Distancia al centro de un pozo a lo largo de la pista (con la vuelta cerrada)
   function holeGap(T, s, f) {
     let d = s - f.s;
@@ -257,20 +655,40 @@
   }
 
   // ¿Ese punto de la pista es peligroso? Sirve para no tirar cajas al agua.
+  // ¿Ese costado de la calle tiene rampa en ese salto?
+  function onRamp(f, lat, m) {
+    for (const r of f.ramps) if (Math.abs(lat - r.lat) < r.hw - (m || 0)) return r;
+    return null;
+  }
   function hazardAt(T, s, lat) {
+    // arriba de un puente o abajo de uno: ni cajas ni rescates (no se sabe en qué piso)
+    if (T.ups && T.ups.length) {
+      if (elevAt(T, s) > 3) return true;
+      const i = pointAt(T, s).seg;
+      if (T.under[i] || T.under[(i + 1) % T.N]) return true;
+    }
     for (const f of T.feats || []) {
-      if (f.t === 'hole') {
+      if (f.t === 'hole' || f.t === 'post') {
         if (Math.abs(holeGap(T, s, f)) < f.r + 70 && Math.abs(lat - f.lat) < f.r + 70) return true;
         continue;
       }
       if (f.t === 'water') {
-        if (spanAt(T, s, f) >= 0 || spanAt(T, s, f.ramp) >= 0) return true;
+        if (spanAt(T, s, f) >= 0 || spanAt(T, s, f.ramp) >= 0 || spanAt(T, s, f.land) >= 0) return true;
+        continue;
+      }
+      if (f.t === 'block') {
+        if (lat > f.la - 50 && lat < f.lb + 50 && spanAt(T, s, { s0: f.s0 - 70, len: f.len + 140 }) >= 0) return true;
         continue;
       }
       const d = spanAt(T, s, f);
       if (d < 0) continue;
       if (f.t === 'bridge' && Math.abs(lat) > f.w - 34) return true;
-      if (f.t === 'fork' && Math.abs(lat) < f.w + 76) return true;
+      if (f.t === 'fork' && Math.abs(lat - f.off) < f.w + 76) return true;
+      if (f.t === 'narrow' && Math.abs(lat) > narrowHalf(f, d) - 40) return true;
+      if (f.t === 'zone') {
+        if (Math.abs(lat) > zoneWall(f, d, lat < 0 ? -1 : 1) - 40) return true;
+        if (f.open && lat * f.side > f.edge - 50) return true;
+      }
     }
     return false;
   }
@@ -326,7 +744,7 @@
   function buildArena(def) {
     return {
       kind: 'arena', name: def.name, theme: THEMES[def.theme], themeKey: def.theme,
-      w: def.w, h: def.h,
+      w: def.w, h: def.h, game: def.game || 'battle', goal: def.goal || 0, round: def.round || 0,
       circles: def.circles.map(([x, y, r]) => ({ x, y, r })),
       rects: def.rects.map(([x, y, w, h]) => ({ x, y, w, h })),
       bounds: { minX: -300, minY: -300, maxX: def.w + 300, maxY: def.h + 300 },
@@ -334,9 +752,12 @@
   }
 
   const api = {
-    ROAD, CURB, WALL, STEP, RAMP_LEN, JUMP_H, FORK_TAPER, BRIDGE_FUNNEL,
+    ROAD, CURB, WALL, STEP, RAMP_LEN, RAMP_H, LAND_LEN, JUMP_H, FORK_TAPER, BRIDGE_FUNNEL, NARROW_FUNNEL,
+    JUMPS, GAPS, HOLES, SURFACES, BLOCKS, ZONES, ZONE_TAPER, POSTS, ELEV_RAMP, ELEV_GAP,
+    zoneK, zoneRoad, zoneWall, seaAt, elevAt, trackWalls, onRamp,
     THEMES, TRACK_DEFS, ARENA_DEFS, buildTrack, buildArena,
     project, projectGlobal, pointAt, spanAt, forkHalf, holeGap, hazardAt, smooth01,
+    narrowHalf, bandShift, bandHalf, bandHit, sceneryAt,
   };
   root.Tracks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

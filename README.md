@@ -23,6 +23,10 @@ Como cada uno juega desde su propia pantalla, **cada jugador usa su propio tecla
   power-up y el violeta de arriba para el anti-poder. Conviene ponerlo **horizontal**.
 - Compu: **← →** o **A D** para doblar, **↓ / S** frenar, **↑ / W / espacio** power-up,
   **E** anti-poder.
+- **El volante es progresivo:** un toque corto apenas corrige y el auto va firme. Cuanto más
+  mantenés el botón, más dobla; si lo seguís manteniendo (más de un tercio de segundo) la cola
+  se suelta de a poco y el auto derrapa. Al soltar, el derrape se va despacio, así que da
+  tiempo a contravolantear.
 - Cada uno puede cambiar sus teclas en **⌨️ Mis teclas** (en el inicio o en el lobby). La elección
   queda guardada en esa compu, así que no afecta a los demás jugadores.
 - Para irte en medio de la carrera está el botón **🚪** en la esquina: hay que tocarlo dos veces.
@@ -35,40 +39,115 @@ Como cada uno juega desde su propia pantalla, **cada jugador usa su propio tecla
 | 🏎️ Carrera Pura | Igual, pero sin power-ups. |
 | 💣 Batalla | Arena cerrada, 3 vidas por auto. El último en pie gana. |
 
-El círculo es más grande que lo que entra en la pantalla, así que podés estar vivo sin verte:
-cuando pasa, aparece una **flecha de tu color** en el borde que dice para dónde quedaste y
-cuánto te falta para quedar afuera.
+El círculo es más grande que lo que entra en la pantalla. Cuando los autos se separan, la cámara
+se aleja hasta mostrarlo entero, y cuando van todos juntos se vuelve a acercar. Si igual no te ves,
+aparece una **flecha de tu color** en el borde que dice para dónde quedaste y cuánto te falta para
+quedar afuera.
 
+## Minijuegos y torneo
+
+Además de las carreras y la batalla hay ocho minijuegos. Se pueden elegir sueltos en el lobby o
+jugar el **🏆 Torneo**, donde cada ronda es otra cosa (carreras, batalla y minijuegos mezclados, sin
+repetir el mismo dos veces seguidas). Los puntos se suman igual que siempre y gana la copa el
+primero que llega al objetivo.
+
+| Juego | Cómo se juega | Puntos |
+| --- | --- | --- |
+| ⚽ Fútbol | Dos equipos (naranja y celeste) y una pelota gigante. 75 segundos. La cámara muestra la cancha entera. | El equipo ganador 2 cada uno, empate 1, y el goleador 1 más |
+| 🥋 Sumo | Empujá a los demás afuera de una plataforma redonda sobre lava, que se va achicando. Salen turbo, onda y escudo. | El último en pie, como en la carrera |
+| 🧨 Papa Caliente | Uno tiene la bomba y se la pasa chocando a otro. Cuando explota, el que la tiene queda afuera. Con la bomba se anda un poco más rápido. | El último en pie |
+| 🎨 Pintura | Cada auto pinta el piso con su color. 60 segundos. Una barra arriba muestra cuánto pintó cada uno. | Por cantidad de baldosas |
+| 🪙 Monedas | Juntá monedas (las grandes valen 3). Si te pega un misil, una mina o una onda se te cae la mitad, y en un choque fuerte se le cae una al más lento. 60 segundos. | Por cantidad de monedas |
+
+| ⛰️ Rey de la Colina | Quedate adentro de una zona que se muda cada 12 segundos. Solo suma el doble que compartida. 60 segundos. | Por segundos en la zona |
+| 🎳 Bolos | Tres juegos de 10 pinos. Cada pino que voltees (aunque sea con otro pino) es un punto; cuando cae un juego entero aparece otro. 60 segundos. | Por pinos |
+| 👑 La Corona | Sumás un punto por segundo mientras tenés la corona. Chocá al que la tiene para robársela; si le pega un misil, se le cae. Con la corona se anda un poco más lento. 60 segundos. | Por segundos con la corona |
 ## Obstáculos de la calle
 
-Las pistas no son sólo asfalto. Cada una tiene lo suyo y la de **Infierno Oxidado** tiene de todo.
+Las pistas no son sólo asfalto con curvas: cada obstáculo es parte del lugar y está ahí por algo.
+Un río no corta la calle y listo: cruza todo el mapa, y la ruta lo pasa por puentes en otras partes
+de la vuelta. La rampa es el pedazo que quedó del puente que se cayó.
 
 | Obstáculo | Cómo funciona |
 | --- | --- |
-| 🕳️ Pozo | Si caés adentro, se terminó la ronda para vos. Se esquivan por el costado. |
-| 🌊 Agua con rampa | La rampa te manda por el aire y cruzás por arriba. Hay que llegar **rápido**: si venís arrastrándote o cruzaste por el pasto, te quedás corto y te caés. En el aire no chocás con nadie ni te alcanzan minas ni aceite. |
-| 🌉 Puente angosto | Las barandas se cierran en embudo al entrar, pero arriba del puente no hay nada: si te salís, te caés al vacío. |
-| 🔀 Bifurcación | Una isla en el medio parte la pista en dos carriles que se vuelven a juntar solos más adelante. |
+| 🌊 Cauce con rampa | Un río, un barranco, un río de lava, una grieta en el hielo o un canal. La rampa (lo que quedó del puente, un montículo de tierra, una chapa) te manda por el aire. **Las rampas no ocupan toda la calle**: a veces queda sólo la mitad del puente, a veces hay dos chapas a los costados o un montículo angosto en el medio; por donde no hay rampa (marcado con rayas amarillas y negras) la calle se corta y te caés. Hay que acomodarse antes. Hay que llegar **rápido**: si venís arrastrándote o cruzaste por el pasto, te quedás corto y te caés. En el aire no chocás con nadie ni te alcanzan minas ni aceite. |
+| 🌉 Puente angosto | Sobre un cañón, un abismo o el mar helado. Las barandas se cierran en embudo al entrar, pero arriba del puente no hay nada: si te salís, te caés. |
+| 🔀 Bifurcación | La calle se abre alrededor de algo: un granero, una meseta, una manzana de edificios, una fundición, un bosquecito. Los carriles se vuelven a juntar solos más adelante. |
+| 🚧 Calle cortada | Media calle tapada de un lado y, más adelante, del otro: troncos de la tala, un derrumbe, contenedores, vallas de obra, chatarra o bloques de hielo. Hay que zigzaguear. Si le pegás de frente, la punta te desvía hacia el lado libre. |
+| 🪨 Desfiladero | Las paredes (rocas o edificios) se cierran y la calle queda angosta: todos apretados. |
+| 🟫 Otro piso | Barro y arena (agarran menos y frenan), hielo y aceite (patinan), nieve (en el lago congelado agarra **más** que el hielo). |
+| 🕳️ Pozo | Si caés adentro, se terminó la ronda para vos. Depende del lugar: barro, arenas movedizas, agujeros en el hielo, una obra o lava. |
+
+**Lugares:** la ruta no es siempre ruta. En cada pista pasa por otros lugares, y cambian el
+piso, el ancho, los bordes y lo que hay alrededor:
+
+| Lugar | Cómo es |
+| --- | --- |
+| 🌲 Camino de tierra | Más angosto, entre alambrados de madera y el monte pegado. La tierra agarra y anda un poco menos. |
+| 🏘️ Pueblo | Calle de adoquines con veredas, faroles y casas a los dos lados. Las veredas son lentas. |
+| 🏭 Patio de fábrica o puerto | Hormigón de lado a lado, todo manejable, entre pilas de contenedores. |
+| 🚇 Túnel | Paredes pegadas, vigas en el techo y luces. No hay dónde abrirse. |
+| 🌊 Costa | De un lado no hay pared: está el mar. Si te pasás de la arena, te caés al agua. |
+| ⛲ Plaza | La calle se abre de golpe y queda una rotonda: una isla grande en el medio (una fuente, un ojo de agua, una manzana) y se puede pasar por cualquiera de los dos lados. |
+| ⬜ Explanada | Un patio enorme sin carriles: el patio de carga del puerto o el lago abierto. Cada uno elige su línea entre lo que hay suelto (pilas de contenedores, bloques de hielo, agujeros). |
+
+**Formas:** las pistas no son sólo una cinta con curvas.
+
+- **Cruces a distinto nivel:** Valle Verde es un 8 y Neón Nocturno tiene un rulo de autopista: la
+  pista pasa dos veces por el mismo lugar, una por abajo y otra por un puente. Los de arriba y los
+  de abajo no se chocan, ni les llegan las minas, el aceite o la onda del otro piso.
+- **Horquillas:** Infierno Oxidado baja el volcán en serpentina, con cuatro tramos paralelos unidos
+  por curvas de 180°.
+- **Desvíos:** en la fundición de Infierno la calle se abre para un solo lado y queda un camino
+  angosto por afuera, entre contenedores, y otro ancho por adentro.
+- **Ensanches y angostamientos:** plazas y explanadas anchísimas, desfiladeros y túneles apretados.
+
+**Las pistas**
+
+**Lo propio de cada pista:** además de su forma, cada una tiene algo que cambia cómo se maneja.
+Se anuncia al empezar la ronda.
+
+| Pista | Particularidad |
+| --- | --- |
+| Valle Verde | 🌧️ **Lluvia:** llueve de a ratos (11 s de cada 22). La calle agarra menos y el pasto es barro. |
+| Duna Roja | 🌬️ **Viento:** cada tanto viene una ráfaga que te empuja de costado. Una flecha muestra para dónde sopla. |
+| Puerto Helado | ❄️ **Escarcha:** la calle se va congelando durante la ronda: al principio agarra bien y a los 30 s patina mucho. |
+| Neón Nocturno | ⚡ **Franjas turbo:** flechas de neón pintadas en la calle que te dan un turbo al pasar por arriba. |
+| Infierno Oxidado | 🌋 **Erupción:** caen bombas de lava cerca de los autos. Un anillo rojo en el piso avisa dónde y cuándo. |
+| Lago Congelado | ⛸️ **Patinaje:** el freno casi no agarra y los choques entre autos empujan el doble. |
+
+| Pista | Forma | Qué tiene |
+| --- | --- | --- |
+| Valle Verde | Un 8 con un puente | El puente viejo se cayó al río; el camino de tierra por el bosque, con troncos de la tala y barro con pozos; el pueblo; el puente sobre la ruta; la plaza con la rotonda de la fuente; el granero. |
+| Duna Roja | Curvas y contracurvas | Un barranco seco a la salida, médanos con arenas movedizas, una huella de tierra, un desfiladero, el pueblo y la plaza del oasis con el ojo de agua en el medio, un derrumbe y otro barranco. |
+| Puerto Helado | Con una explanada | El hielo de la dársena partido a la salida, un muelle angosto sobre el fiordo, la explanada de carga entre pilas de contenedores, la costa abierta al mar, el dique congelado y agujereado y el pueblo de pescadores. |
+| Neón Nocturno | Avenida y rulo de autopista | La avenida pasa por abajo del rulo; el túnel, la autopista elevada, el callejón, obras, la plaza con una manzana en el medio, aceite y el canal con el puente cortado. |
+| Infierno Oxidado | Serpentina de horquillas | Lava, pozos de lava, chatarra, un abismo, un túnel de la mina, el desvío de la fundición, otro río de lava, un desfiladero y aceite en la última horquilla. La más brava. |
+| Lago Congelado | Con el lago abierto | Una grieta abierta, una isla de pinos, el lago abierto (nevado, con bloques de hielo y agujeros de pesca), bloques de hielo sueltos, la orilla sobre el agua abierta y las cabañas. |
 
 **Trompo:** si le pegás fuerte a la **cola** de otro auto, un poco corrido hacia un costado,
 lo mandás al trompo y queda girando y mirando para el otro lado. De frente, justo al medio,
 sólo lo empujás. El escudo lo salva (se rompe y aguanta el golpe).
 
 **Power-ups** (cajas amarillas): ⚡ Turbo · 🚀 Misil teledirigido · 💣 Mina · 🛢️ Aceite ·
-🛡️ Escudo · 💥 Onda expansiva · 🪝 Gancho.
+🛡️ Escudo · 💥 Onda expansiva · 🪝 Gancho ·
+🚧 Barrera (una valla de obra atrás que corta media calle 7 s; un misil la rompe) ·
+💨 Humo (una nube atrás: el que la cruza no ve casi nada). La barrera y el humo le salen más
+al que va adelante, para defenderse.
 
 El **🪝 gancho** es para remontar: sale casi siempre a los que van últimos y se cuelga del auto
 más adelantado que alcance la soga (hasta 1500 px), que te lleva de un tirón hasta donde está.
 Si no hay nadie lo bastante adelante, se convierte en un turbo.
 
-**Anti-poderes** (cajas negras, repartidas por el mapa): se guardan en una ranura aparte y se le
-tiran al auto de adelante.
+**Anti-poderes** (cajas negras, repartidas por el mapa): se guardan en una ranura aparte y, al
+tirarlos, le pegan a **todos** los demás autos a la vez.
 
-| Anti-poder | Qué le hace |
+| Anti-poder | Qué les hace |
 | --- | --- |
-| 🔄 Al revés | Le da vuelta los controles 7 segundos: izquierda dobla a la derecha |
-| 🪣 Barrazo | Le ensucia el parabrisas 5 segundos |
-| 🐌 Ahogo | Le ahoga el motor 5 segundos (anda al 60%) |
+| 🔄 Al revés | Les da vuelta los controles 5 segundos: izquierda dobla a la derecha |
+| 🪣 Barrazo | Les tapa el parabrisas de barro 4 segundos (barro opaco: no se ve a través) |
+| 🐌 Ahogo | Les ahoga el motor 4 segundos (anda al 60%) |
+| 🌫️ Niebla | Durante 5 segundos cada uno ve sólo un círculo chico alrededor de su auto |
 
 El 🛡️ escudo los para igual que a un misil. Cada auto muestra **en 3D, arriba del techo**, el
 power-up y el anti-poder que tiene guardados, así se ve de quién conviene cuidarse.
@@ -107,12 +186,16 @@ y confirmá. Render instala las dependencias, arranca `node server.js` y expone 
 - `game/sim.js` — simulación autoritativa: física, power-ups, bots, reglas y rondas.
   La física es un modelo de bicicleta con fuerzas de neumático: ángulos de deriva por eje,
   transferencia de peso, círculo de fricción e inercia de giro propia, así que el auto
-  sobrevira, subvira, se cruza si entrás pasado y se endereza con contravolante.
+  sobrevira, subvira, se cruza si entrás pasado y se endereza con contravolante. El volante
+  crece con el tiempo que mantenés apretado (`STEER_*`) y el derrape le saca agarre a la cola
+  de a poco (`DRIFT_*`, `REAR_*`); los bots en cambio doblan en proporción a lo que necesitan.
 - `shared/` — pistas y constantes usadas por servidor y clientes (power-ups, anti-poderes,
   velocidades, agarres, radio de la zona y alcance de la onda).
   Los obstáculos de cada pista se declaran en `shared/tracks.js` como `features`, con la fracción
-  de vuelta donde empiezan contada desde la largada; `buildTrack` los resuelve a posiciones
-  concretas y tanto la simulación como el render usan los mismos números.
+  de vuelta donde empiezan contada desde la largada y un `k` que dice qué son (río, barranco,
+  troncos, granero...); `buildTrack` los resuelve a posiciones concretas y tanto la simulación
+  como el render usan los mismos números. Los cauces (`band`) siguen de largo por el paisaje
+  y el render pone un puente común donde la ruta los cruza en otra parte de la vuelta.
 - `public/index.html`, `public/app.js` — cliente: inicio, lobby, interpolación, HUD 2D y controles.
 - `public/render3d.js` — render 3D con Three.js: pistas, arenas, autos, power-ups y efectos.
   El servidor sirve Three.js desde `node_modules` en `/vendor/three`, así que hace falta `npm install`.

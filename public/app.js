@@ -2,7 +2,7 @@
 // El servidor simula; acá se interpolan las instantáneas, se dibuja y se mandan los controles.
 (() => {
   'use strict';
-  const { COLORS, ITEMS, ITEM_LIST, ANTIS, ANTI_LIST, SPEEDS, GRIPS, MODES, PHASES, F, TARGETS, MAX_PLAYERS,
+  const { COLORS, ITEMS, ITEM_LIST, ANTIS, ANTI_LIST, TRAITS, SPEEDS, GRIPS, MODES, PHASES, F, TARGETS, MAX_PLAYERS,
     VIEW_W, VIEW_H, VIEW_R, WAVE_R, INTRO_TIME } = window.Common;
   const { ROAD, CURB, WALL, pointAt } = window.Tracks;
   const TRACKS = window.Tracks.TRACK_DEFS.map(window.Tracks.buildTrack);
@@ -31,6 +31,7 @@
     me: { id: null, tv: false, code: null },
     meta: null, world: null, snaps: [], off: null,
     cars: new Map(), missiles: [], mines: [], oils: [], hooks: [], snap: null,
+    barriers: [], smokes: [], bombs: [],
     parts: [], skids: [], waves: [], toasts: [], shake: 0,
     cam: { x: 0, y: 0, zoom: 1 }, camInit: false,
     ping: 0, dpr: 1, cssW: 0, cssH: 0, baseScale: 1,
@@ -98,7 +99,7 @@
     S.me = { id: null, tv: false, code: null };
     S.meta = null; S.world = null; S.snaps = []; S.cars.clear();
     history.replaceState(null, '', location.pathname);
-    ['lobby', 'roundOver', 'matchOver', 'controls', 'statusPill', 'rotateHint', 'btnQuit'].forEach((id) => $(id).classList.add('hidden'));
+    ['lobby', 'roundOver', 'matchOver', 'controls', 'statusPill', 'rotateHint', 'btnQuit', 'btnEnd'].forEach((id) => $(id).classList.add('hidden'));
     $('home').classList.remove('hidden');
     $('homeErr').textContent = err || '';
     document.body.classList.remove('ingame');
@@ -120,7 +121,9 @@
   function buildWorld(w) {
     const map = w.kind === 'arena' ? ARENAS[w.idx] : TRACKS[w.idx];
     S.world = {
-      id: w.id, kind: w.kind, idx: w.idx, map, arena: w.kind === 'arena',
+      id: w.id, kind: w.kind, idx: w.idx, map, arena: w.kind === 'arena', game: w.game || (w.kind === 'arena' ? 'battle' : 'race'),
+      // en el fútbol, de qué equipo es cada auto (por id)
+      teams: w.teams ? new Map(w.cars.map((id, k) => [id, w.teams[k]])) : null, carOrder: w.cars,
       s0: w.kind === 'track' ? map.cum[map.startIdx] : 0,
       decor: w.kind === 'track' ? genDecor(map, w.idx) : null,
       boxes: w.boxes.map(([x, y], i) => ({ x, y, active: true, ph: i * 1.7 })),
@@ -129,7 +132,8 @@
     };
     S.snaps = S.snaps.filter((s) => s.w === w.id);
     S.cars.clear(); S.parts = []; S.skids = []; S.waves = []; S.missiles = []; S.mines = []; S.oils = []; S.hooks = [];
-    S.camInit = false;
+    S.barriers = []; S.smokes = []; S.bombs = [];
+    S.camInit = false; S.camZoomInit = false;
   }
 
   function updateScreens(prev) {
@@ -145,6 +149,10 @@
     if (m.phase === 'roundover' && (!prev || prev.phase !== 'roundover' || prev.round !== m.round)) renderRoundOver();
     if (m.phase === 'roundover') $('roNext').textContent = m.champion ? '¡Tenemos campeón!' : m.nextMap ? `Siguiente: ${m.nextMap}` : '';
     $('btnNext').classList.toggle('hidden', !(m.phase === 'roundover' && canCmd()));
+    $('btnEndRo').classList.toggle('hidden', !(m.phase === 'roundover' && canCmd() && !m.champion));
+    const puedeTerminar = canCmd() && (m.phase === 'intro' || m.phase === 'race');
+    $('btnEnd').classList.toggle('hidden', !puedeTerminar);
+    if (!puedeTerminar) desarmarEnd();
     if (m.phase === 'matchover' && (!prev || prev.phase !== 'matchover')) renderMatchOver();
     if (m.phase === 'matchover') { $('moBtns').classList.toggle('hidden', !canCmd()); $('moWait').classList.toggle('hidden', canCmd()); }
     const myCarIn = S.world && S.me.id && S.meta.world && S.meta.world.cars.includes(S.me.id);
@@ -279,6 +287,21 @@
   $('btnRmBot').addEventListener('click', () => net.send({ t: 'cmd', a: 'rmbot' }));
   $('btnStart').addEventListener('click', () => { SFX.ensure(); net.send({ t: 'cmd', a: 'start' }); });
   $('btnNext').addEventListener('click', () => net.send({ t: 'cmd', a: 'next' }));
+  // Terminar la copa para todos (sólo el anfitrión). En carrera, dos toques.
+  let endArmado = null;
+  function desarmarEnd() {
+    clearTimeout(endArmado); endArmado = null;
+    $('btnEnd').classList.remove('armado');
+    $('btnEnd').textContent = '🏁';
+  }
+  $('btnEnd').addEventListener('click', () => {
+    SFX.click();
+    if (endArmado) { desarmarEnd(); net.send({ t: 'cmd', a: 'end' }); return; }
+    $('btnEnd').classList.add('armado');
+    $('btnEnd').textContent = '🏁 ¿Terminar la copa?';
+    endArmado = setTimeout(desarmarEnd, 3000);
+  });
+  $('btnEndRo').addEventListener('click', () => { SFX.click(); net.send({ t: 'cmd', a: 'end' }); });
   $('btnAgain').addEventListener('click', () => net.send({ t: 'cmd', a: 'again' }));
   $('btnLobby').addEventListener('click', () => net.send({ t: 'cmd', a: 'lobby' }));
   const shareLink = () => `${location.origin}/?r=${S.me.code}`;
@@ -494,9 +517,26 @@
     for (const id of [...S.cars.keys()]) if (!seen.has(id)) S.cars.delete(id);
     // misiles
     const mb = new Map(b.m.map((m) => [m[0], m]));
-    S.missiles = a.m.map((ma) => { const m2 = mb.get(ma[0]) || ma; return { id: ma[0], x: lerp(ma[1], m2[1], t), y: lerp(ma[2], m2[2], t), a: angLerp(ma[3], m2[3], t) }; });
-    S.mines = cur.n.map(([id, x, y, fast]) => ({ id, x, y, fast }));
-    S.oils = cur.o.map(([id, x, y, life]) => ({ id, x, y, life, r: 48 }));
+    S.missiles = a.m.map((ma) => { const m2 = mb.get(ma[0]) || ma; return { id: ma[0], x: lerp(ma[1], m2[1], t), y: lerp(ma[2], m2[2], t), a: angLerp(ma[3], m2[3], t), z: lerp(ma[4] || 0, m2[4] || 0, t) }; });
+    S.mines = cur.n.map(([id, x, y, fast, z]) => ({ id, x, y, fast, z: z || 0 }));
+    S.oils = cur.o.map(([id, x, y, life, z]) => ({ id, x, y, life, r: 48, z: z || 0 }));
+    S.barriers = (cur.br || []).map(([id, x, y, a, life, z]) => ({ id, x, y, a, life, z: z || 0 }));
+    S.smokes = (cur.sm || []).map(([id, x, y, life, z]) => ({ id, x, y, life, z: z || 0 }));
+    S.bombs = (cur.vb || []).map(([id, x, y, tt, r, z]) => ({ id, x, y, t: tt, r, z: z || 0 }));
+    // el clima de la pista: [lluvia, ángulo del viento o null, escarcha]
+    W.tr = cur.tr || null;
+    // el minijuego: la pelota se interpola, el resto se toma como viene
+    S.gs = cur.gs || null;
+    if (S.gs && a.gs && b.gs && a.gs.b && b.gs.b) {
+      // (después de un gol la pelota salta al medio: ahí no se interpola)
+      const salto = Math.hypot(b.gs.b[0] - a.gs.b[0], b.gs.b[1] - a.gs.b[1]) > 400;
+      S.ball = salto ? { x: b.gs.b[0], y: b.gs.b[1] } : { x: lerp(a.gs.b[0], b.gs.b[0], t), y: lerp(a.gs.b[1], b.gs.b[1], t) };
+    } else S.ball = null;
+    for (const c of S.cars.values()) {
+      c.team = W.teams ? W.teams.get(c.id) : null;
+      c.potato = !!(S.gs && S.gs.h && S.gs.h === c.id);
+      c.crown = !!(S.gs && S.gs.ch && S.gs.ch === c.id);
+    }
     for (let k = 0; k < W.boxes.length; k++) W.boxes[k].active = cur.b[k] === '1';
     for (let k = 0; k < W.abox.length; k++) W.abox[k].active = (cur.ab || '')[k] === '1';
     // la soga va de auto a auto: los busco ya interpolados para que no tiemble
@@ -545,18 +585,37 @@
       case 'wave': S.waves.push({ x: e.x, y: e.y, r: 20, max: WAVE_R, life: 0.45 }); SFX.wave(); S.shake = Math.max(S.shake, 0.35); break;
       case 'block': sparks(e.x, e.y, 16, '#7ff3ff'); SFX.block(); break;
       case 'jump': SFX.jump(); break;
+      case 'goal': {
+        SFX.goal(); S.shake = Math.max(S.shake, 0.5);
+        const col = window.Common.TEAMS[e.t].hex;
+        for (let i = 0; i < 50; i++) part({ k: 'confetti', x: e.x + rand(-200, 200), y: e.y + rand(-300, 300), vx: rand(-200, 200), vy: rand(-200, 200), life: rand(1, 2), max: 2, size: rand(6, 11), drag: 1.5, color: i % 2 ? col : '#ffffff', rot: Math.random() * TAU, vr: rand(-8, 8) });
+        break;
+      }
+      case 'kick': SFX.kick(); break;
+      case 'pin':
+        SFX.pin();
+        for (let i = 0; i < 6; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), life: 0.35, max: 0.35, size: 3, drag: 3, color: '#ffffff' });
+        break;
+      case 'coin':
+        SFX.coin();
+        for (let i = 0; i < (e.v > 1 ? 16 : 8); i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-200, 200), vy: rand(-200, 200), life: 0.4, max: 0.4, size: 3, drag: 3, color: e.v > 1 ? '#fff3a0' : '#ffd23f' });
+        break;
       case 'land':
         SFX.land();
         for (let i = 0; i < 9; i++) part({ k: 'smoke', x: e.x + rand(-16, 16), y: e.y + rand(-16, 16), vx: rand(-90, 90), vy: rand(-90, 90), life: 0.45, max: 0.45, size: 9, grow: 26, drag: 2, light: true });
         break;
-      case 'splash':
+      case 'splash': {
+        // k: 0 vacío, 1 agua, 2 lava, 3 barro o arena
         SFX[e.k ? 'splash' : 'fall']();
         S.shake = Math.max(S.shake, 0.3);
+        const gota = e.k === 1 || e.k === 2;
+        const color = ['#3a3242', '#8fd7ff', '#ffb03a', '#7a5532'][e.k] || '#3a3242';
         for (let i = 0; i < 22; i++) {
           const an = Math.random() * TAU, sp = rand(40, 260);
-          part({ k: e.k ? 'spark' : 'smoke', x: e.x, y: e.y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: rand(0.3, 0.8), max: 0.8, size: e.k ? 4 : 14, grow: e.k ? 0 : 20, drag: 2, color: e.k ? '#8fd7ff' : '#3a3242' });
+          part({ k: gota ? 'spark' : 'smoke', x: e.x, y: e.y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: rand(0.3, 0.8), max: 0.8, size: gota ? 4 : 14, grow: gota ? 0 : 20, drag: 2, color, dust: e.k === 3 ? color : undefined });
         }
         break;
+      }
       case 'apick':
         SFX.apick();
         for (let i = 0; i < 10; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.4, max: 0.4, size: 3, drag: 3, color: pick(['#b98cff', '#6f3bd6', '#ffffff']) });
@@ -630,17 +689,31 @@
       return;
     }
     if (!W.arena) {
+      let tz = 1;
       if (W.camX != null) {
         if (!S.camInit) { S.cam.x = W.camX; S.cam.y = W.camY; S.camInit = true; }
         S.cam.x = W.camX; S.cam.y = W.camY;
+        // si los autos se separan, la cámara se aleja hasta mostrar el círculo
+        // entero; si van todos juntos, vuelve a acercarse
+        let lejos = 0;
+        for (const c of S.cars.values()) if (c.alive) lejos = Math.max(lejos, Math.hypot(c.x - W.camX, c.y - W.camY));
+        const R = VIEW_R * (W.phase === 'race' ? W.shrink || 1 : 1);
+        const ver = clamp(lejos + 260, 0, R * 1.05);
+        const medio = Math.min(S.cssW, S.cssH) / S.baseScale / 2;   // lo que se ve con zoom 1
+        tz = clamp(ver / medio, 1, (R * 1.05) / medio);
       }
-      S.cam.zoom = 1;
+      if (!S.camZoomInit) { S.cam.zoom = tz; S.camZoomInit = true; }
+      // alejarse rápido (para no perder a nadie) y acercarse despacio
+      S.cam.zoom += (tz - S.cam.zoom) * Math.min(1, dt * (tz > S.cam.zoom ? 3 : 0.8));
       return;
     }
     const A = W.map;
     const mine = S.cars.get(S.me.id);
     let tx, ty, tz;
-    if (mine && mine.alive && !S.me.tv) {
+    if (W.game === 'futbol') {
+      // en el fútbol se ve la cancha entera: la pelota importa más que tu auto
+      tz = fitZoom(A) * 0.98; tx = A.w / 2; ty = A.h / 2;
+    } else if (mine && mine.alive && !S.me.tv) {
       tx = mine.x; ty = mine.y; tz = 1.05;
     } else {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, n = 0;
@@ -651,8 +724,10 @@
       tx = (x0 + x1) / 2; ty = (y0 + y1) / 2;
     }
     const vw = (S.cssW / S.baseScale) * tz, vh = (S.cssH / S.baseScale) * tz;
-    tx = vw >= A.w + 200 ? A.w / 2 : clamp(tx, vw / 2 - 100, A.w + 100 - vw / 2);
-    ty = vh >= A.h + 200 ? A.h / 2 : clamp(ty, vh / 2 - 100, A.h + 100 - vh / 2);
+    if (W.game !== 'sumo') {   // (la plataforma no tiene bordes que respetar)
+      tx = vw >= A.w + 200 ? A.w / 2 : clamp(tx, vw / 2 - 100, A.w + 100 - vw / 2);
+      ty = vh >= A.h + 200 ? A.h / 2 : clamp(ty, vh / 2 - 100, A.h + 100 - vh / 2);
+    }
     if (!S.camInit) { S.cam.x = tx; S.cam.y = ty; S.cam.zoom = tz; S.camInit = true; }
     const k = Math.min(1, dt * 6);
     S.cam.x += (tx - S.cam.x) * k; S.cam.y += (ty - S.cam.y) * k;
@@ -672,10 +747,15 @@
         const px = x + rnd() * cell, py = y + rnd() * cell;
         const type = types[Math.floor(rnd() * types.length)];
         const s = 0.7 + rnd() * 0.6;
-        const clear = WALL + (type === 'building' ? 110 * s : 45 * s) + 20;
-        let md = Infinity;
-        for (let i = 0; i < T.N; i += 2) { const d = (px - T.xs[i]) ** 2 + (py - T.ys[i]) ** 2; if (d < md) md = d; }
-        if (Math.sqrt(md) < clear) continue;
+        const extra = (type === 'building' ? 110 * s : 45 * s) + 20;
+        // (en las plazas y explanadas el borde está más lejos que la pared común)
+        let cerca = false;
+        for (let i = 0; i < T.N; i += 2) {
+          const w = (T.wmax ? T.wmax[i] : WALL) + extra;
+          if ((px - T.xs[i]) ** 2 + (py - T.ys[i]) ** 2 < w * w) { cerca = true; break; }
+        }
+        if (cerca) continue;
+        if (window.Tracks.sceneryAt(T, px, py, 60)) continue;   // nada de árboles adentro del río
         list.push({ x: px, y: py, type, s, r: rnd() * TAU, c: Math.floor(rnd() * 3) });
       }
     }
@@ -737,7 +817,7 @@
     ctx.clearRect(0, 0, S.cssW, S.cssH);
     if (!W) return;
     if (R3) drawTags(W, time);
-    if (W.arena) drawMinimap(W);
+    if (W.arena && W.game !== 'futbol') drawMinimap(W);
     drawHUD(W, time);
   }
 
@@ -832,25 +912,166 @@
     });
   }
 
-  // Manchas fijas: el barro no parpadea, se queda pegado hasta que se va el efecto.
+  // Manchas fijas: el barro no parpadea, se queda pegado hasta que se va el
+  // efecto. Es barro de verdad: tapa del todo, no se ve a través.
   const MUD = (() => {
     const r = seeded(20260127), a = [];
-    for (let i = 0; i < 16; i++) a.push([r(), r(), 0.028 + r() * 0.045, r() * TAU, 0.55 + r() * 0.8, r()]);
+    for (let i = 0; i < 22; i++) a.push([r(), r(), 0.05 + r() * 0.07, r() * TAU, 0.55 + r() * 0.8, r()]);
     return a;
   })();
   function drawMud(w, h) {
     ctx.save();
     for (const [bx, by, br, rot, sq, tn] of MUD) {
-      ctx.fillStyle = `rgba(${46 + Math.round(tn * 26)},${30 + Math.round(tn * 18)},16,0.82)`;
-      ctx.beginPath();
-      ctx.ellipse(bx * w, by * h, br * w, br * w * sq, rot, 0, TAU);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(bx * w + br * w * 0.9, by * h + br * w * 0.6, br * w * 0.38, br * w * 0.3, rot, 0, TAU);
-      ctx.fill();
+      ctx.fillStyle = `rgb(${52 + Math.round(tn * 30)},${34 + Math.round(tn * 20)},${16 + Math.round(tn * 8)})`;
+      const x = bx * w, y = by * h, R = br * Math.max(w, h);
+      ctx.beginPath(); ctx.ellipse(x, y, R, R * sq, rot, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + R * 0.9, y + R * 0.55, R * 0.45, R * 0.34, rot, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x - R * 0.7, y - R * 0.5, R * 0.32, R * 0.26, rot, 0, TAU); ctx.fill();
+      // chorreado
+      ctx.fillRect(x - R * 0.12, y, R * 0.24, R * (0.9 + tn * 1.2));
+      ctx.beginPath(); ctx.arc(x, y + R * (0.9 + tn * 1.2), R * 0.16, 0, TAU); ctx.fill();
     }
-    ctx.fillStyle = 'rgba(40,26,14,0.18)';
+    ctx.fillStyle = 'rgba(40,26,14,0.3)';
     ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
+  // Humo: una nube gris espesa que se arremolina; se ve muy poco.
+  function drawSmoke(w, h, time) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(120,122,130,0.72)';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14; i++) {
+      const a = time * (0.3 + (i % 4) * 0.12) + i * 1.7;
+      const x = w * (0.5 + 0.42 * Math.cos(a)), y = h * (0.5 + 0.42 * Math.sin(a * 1.3 + i));
+      const R = Math.max(w, h) * (0.18 + (i % 3) * 0.06);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+      g.addColorStop(0, 'rgba(200,202,208,0.75)'); g.addColorStop(1, 'rgba(200,202,208,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - R, y - R, R * 2, R * 2);
+    }
+    ctx.restore();
+  }
+
+  // Niebla: sólo se ve un círculo chico alrededor de tu auto.
+  function drawFog(w, h, car, time) {
+    if (!R) return;
+    const p = R.project(car.x, car.y, 10);
+    const r0 = Math.min(w, h) * (0.13 + 0.01 * Math.sin(time * 2));
+    const g = ctx.createRadialGradient(p[0], p[1], r0, p[0], p[1], r0 * 2.4);
+    g.addColorStop(0, 'rgba(190,196,206,0)'); g.addColorStop(1, 'rgba(190,196,206,0.97)');
+    ctx.save(); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); ctx.restore();
+  }
+
+  // Marcador del minijuego, debajo de los puntajes
+  function drawGameInfo(W, w, top, time) {
+    const gs = S.gs, y = top + 36;
+    const fs = w < 600 ? 15 : 19;
+    let txt = '', col = '#fff';
+    const reloj = gs.tl != null ? `  ⏱ ${gs.tl}` : '';
+    if (W.game === 'futbol') {
+      const T = window.Common.TEAMS;
+      // marcador con los colores de cada equipo
+      ctx.font = `800 ${fs + 6}px "Rubik", system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const mid = `${gs.gl[0]}  –  ${gs.gl[1]}`, tw = ctx.measureText(mid + reloj).width + 110;
+      ctx.fillStyle = 'rgba(10,8,20,0.75)'; roundRect(w / 2 - tw / 2, y - fs, tw, fs * 2 + 4, 14); ctx.fill();
+      ctx.fillStyle = T[0].hex; ctx.beginPath(); ctx.arc(w / 2 - tw / 2 + 24, y + 2, 9, 0, TAU); ctx.fill();
+      ctx.fillStyle = T[1].hex; ctx.beginPath(); ctx.arc(w / 2 + tw / 2 - 24, y + 2, 9, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(mid + reloj, w / 2, y + 2);
+      const me = S.cars.get(S.me.id);
+      if (me && me.team != null) { ctx.font = `600 ${fs - 3}px "Rubik", system-ui`; ctx.fillStyle = T[me.team].hex; ctx.fillText(`Jugás para el equipo ${T[me.team].name}: pateá al arco de la ${me.team === 0 ? 'derecha ▶' : '◀ izquierda'}`, w / 2, y + fs + 16); }
+      return;
+    }
+    if (W.game === 'pintura' && gs.pg) {
+      // barra con lo que pintó cada uno
+      const cnt = new Array(10).fill(0);
+      for (let i = 0; i < gs.pg.length; i++) cnt[gs.pg.charCodeAt(i) - 48]++;
+      const total = gs.pg.length, bw = Math.min(520, w - 40), x0 = w / 2 - bw / 2;
+      ctx.fillStyle = 'rgba(10,8,20,0.75)'; roundRect(x0 - 8, y - 16, bw + 16, 34, 10); ctx.fill();
+      let x = x0;
+      W.carOrder.forEach((id, k) => {
+        const p = player(id), part = (cnt[k + 1] / total) * bw;
+        if (!p || part <= 0) return;
+        ctx.fillStyle = COLORS[p.color].hex; ctx.fillRect(x, y - 8, part, 18); x += part;
+      });
+      ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x, y - 8, x0 + bw - x, 18);
+      ctx.font = `800 ${fs - 2}px "Rubik", system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+      ctx.fillText(`🎨 ⏱ ${gs.tl}`, w / 2, y + 32);
+      return;
+    }
+    // lo tuyo y quién va ganando, para los juegos con puntaje
+    const marcador = (icono, que) => {
+      const sc = new Map(gs.sc || []), mine = sc.get(S.me.id);
+      let best = null; for (const [id, v] of sc) if (!best || v > best[1]) best = [id, v];
+      const lp = best && best[1] > 0 && player(best[0]);
+      return `${icono} ${mine != null ? `${que} ${mine}` : ''}${lp ? ` · va ganando ${lp.id === S.me.id ? 'vos' : lp.name} (${best[1]})` : ''}${reloj}`;
+    };
+    if (W.game === 'monedas') {
+      txt = marcador('🪙', 'Tenés');
+    } else if (W.game === 'zona') {
+      txt = marcador('⛰️', 'Segundos en la zona:') + (gs.z ? ` · se muda en ${gs.z[3]}` : '');
+    } else if (W.game === 'bolos') {
+      txt = marcador('🎳', 'Pinos:');
+    } else if (W.game === 'corona') {
+      const h = player(gs.ch);
+      txt = h ? (h.id === S.me.id ? `👑 ¡TENÉS LA CORONA! Escapate${reloj}` : `👑 ${h.name} tiene la corona: ¡chocalo!${reloj}`) : marcador('👑', 'Segundos con corona:');
+      if (h && h.id === S.me.id) col = '#ffd23f';
+    } else if (W.game === 'papa') {
+      const h = player(gs.h);
+      txt = h ? `🧨 ${h.id === S.me.id ? '¡TENÉS LA BOMBA! Chocá a alguien' : `${h.name} tiene la bomba`}` : '🧨 Por repartir la bomba…';
+      col = h && h.id === S.me.id ? `rgba(255,${120 + 100 * Math.sin(time * 12)},90,1)` : '#fff';
+    } else if (W.game === 'sumo') {
+      const vivos = [...S.cars.values()].filter((c) => c.alive).length;
+      txt = `🥋 Quedan ${vivos} en la plataforma`;
+    }
+    if (!txt) return;
+    ctx.font = `800 ${fs}px "Rubik", system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(txt).width + 30;
+    ctx.fillStyle = 'rgba(10,8,20,0.75)'; roundRect(w / 2 - tw / 2, y - fs, tw, fs * 2, 12); ctx.fill();
+    ctx.fillStyle = col; ctx.fillText(txt, w / 2, y);
+  }
+
+  // El clima de la pista, dibujado arriba de la escena
+  const DROPS = (() => { const r = seeded(777), a = []; for (let i = 0; i < 140; i++) a.push([r(), r(), 0.6 + r() * 0.8]); return a; })();
+  function drawWeather(W, w, h, time) {
+    const tr = W.tr;
+    if (!tr || W.phase !== 'race') return;
+    ctx.save();
+    if (tr[0]) {
+      // lluvia: gotas en diagonal y todo un poco más oscuro
+      ctx.fillStyle = 'rgba(20,30,50,0.18)'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(190,215,255,0.55)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const [dx, dy, sp] of DROPS) {
+        const y = ((dy + time * 1.6 * sp) % 1) * (h + 40) - 20, x = ((dx + time * 0.25 * sp) % 1) * (w + 40) - 20;
+        ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 22 * sp);
+      }
+      ctx.stroke();
+    }
+    if (tr[1] != null) {
+      // ráfaga: arena (o lo que sea) volando para el lado del viento
+      const ux = Math.cos(tr[1]), uy = Math.sin(tr[1]);
+      ctx.fillStyle = 'rgba(230,190,120,0.12)'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(240,205,140,0.55)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const [dx, dy, sp] of DROPS) {
+        const t = (time * 0.9 * sp + dx) % 1;
+        const x = (dx * w + ux * t * w * 1.2 + w * 2) % w, y = (dy * h + uy * t * h * 1.2 + h * 2) % h;
+        ctx.moveTo(x, y); ctx.lineTo(x - ux * 34 * sp, y - uy * 34 * sp);
+      }
+      ctx.stroke();
+      // flecha que dice para dónde empuja
+      ctx.translate(w / 2, h - (isTouch ? 70 : 90)); ctx.rotate(tr[1]);
+      ctx.fillStyle = 'rgba(255,230,170,0.9)'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(-20, -30); ctx.lineTo(-6, 0); ctx.lineTo(-20, 30); ctx.closePath(); ctx.stroke(); ctx.fill();
+      ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+    }
+    if (tr[2] > 0) {
+      // escarcha: el borde de la pantalla se va congelando
+      const k = tr[2], m = Math.min(w, h);
+      const g = ctx.createRadialGradient(w / 2, h / 2, m * (0.62 - 0.25 * k), w / 2, h / 2, Math.hypot(w, h) / 2);
+      g.addColorStop(0, 'rgba(220,240,255,0)'); g.addColorStop(1, `rgba(220,240,255,${0.25 + 0.5 * k})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
     ctx.restore();
   }
 
@@ -858,6 +1079,9 @@
     const w = S.cssW, h = S.cssH, m = S.meta;
     if (!m) return;
     const mineCar = S.cars.get(S.me.id);
+    drawWeather(W, w, h, time);
+    if (mineCar && mineCar.alive && (mineCar.f & F.FOG)) drawFog(w, h, mineCar, time);
+    if (mineCar && mineCar.alive && (mineCar.f & F.SMOKE)) drawSmoke(w, h, time);
     if (mineCar && mineCar.alive && (mineCar.f & F.MUD)) drawMud(w, h);
     ctx.textBaseline = 'middle';
     const ps = m.players;
@@ -908,10 +1132,21 @@
       if (t < INTRO_TIME) {
         const fs = clamp(big / 34, 18, 34);
         ctx.font = `bold ${fs}px "Rubik", system-ui`;
-        const label = `Ronda ${m.round} · ${W.map.name}`;
+        const GM = window.Common.GAMES[W.game];
+        const label = W.game === 'race' || W.game === 'battle' ? `Ronda ${m.round} · ${W.map.name}` : `Ronda ${m.round} · ${GM.icon} ${GM.name}`;
         const tw = ctx.measureText(label).width + 40;
         ctx.fillStyle = 'rgba(10,8,20,0.65)'; roundRect(w / 2 - tw / 2, h * 0.24 - fs, tw, fs * 2, 16); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.fillText(label, w / 2, h * 0.24);
+        // lo propio de esta pista
+        // lo propio de esta pista, o cómo se juega el minijuego
+        const tr = W.game !== 'race' && W.game !== 'battle' ? { icon: '👉', desc: GM.desc } : W.map && W.map.trait && TRAITS[W.map.trait];
+        if (tr) {
+          const fs2 = clamp(big / 52, 13, 20);
+          ctx.font = `600 ${fs2}px "Rubik", system-ui`;
+          const txt = `${tr.icon} ${tr.desc}`, tw2 = ctx.measureText(txt).width + 30;
+          ctx.fillStyle = 'rgba(10,8,20,0.65)'; roundRect(w / 2 - tw2 / 2, h * 0.24 + fs * 1.2, tw2, fs2 * 2, 12); ctx.fill();
+          ctx.fillStyle = '#ffd23f'; ctx.fillText(txt, w / 2, h * 0.24 + fs * 1.2 + fs2);
+        }
       }
       if (t > 0.6) {
         const n = 3 - Math.floor((t - 0.6) / 0.8), f = ((t - 0.6) % 0.8) / 0.8;
@@ -927,7 +1162,8 @@
       ctx.strokeText('¡YA!', 0, 0); ctx.fillText('¡YA!', 0, 0);
       ctx.restore();
     }
-    if (W.sdOn && W.phase === 'race' && !W.over) {
+    if (S.gs && (W.phase === 'race' || W.phase === 'intro')) drawGameInfo(W, w, ph, time);
+    if (W.sdOn && W.phase === 'race' && !W.over && W.game !== 'sumo') {
       ctx.textAlign = 'center'; ctx.font = `${w < 600 ? 15 : 20}px "Bungee", "Rubik", system-ui`;
       ctx.fillStyle = `rgba(255,70,70,${0.6 + 0.4 * Math.sin(time * 8)})`;
       ctx.fillText('MUERTE SÚBITA', w / 2, h - (isTouch ? 24 : 40));
@@ -979,6 +1215,10 @@
         else if (mine.alive && (mine.f & F.INV)) pill = '🔄 ¡Controles al revés!';
         else if (mine.alive && (mine.f & F.MUD)) pill = '🪣 Te embarraron el parabrisas';
         else if (mine.alive && (mine.f & F.CHOKE)) pill = '🐌 Motor ahogado';
+        else if (mine.alive && (mine.f & F.FOG)) pill = '🌫️ Niebla: no ves más allá de tu auto';
+        else if (mine.alive && (mine.f & F.SMOKE)) pill = '💨 Estás adentro del humo';
+        else if (W.tr && W.phase === 'race' && W.tr[0]) pill = '🌧️ Llueve: la calle resbala';
+        else if (W.tr && W.phase === 'race' && W.tr[2] > 0.15) pill = `❄️ Escarcha ${Math.round(W.tr[2] * 100)}%`;
       } else if (S.me.id && (m.phase === 'intro' || m.phase === 'race')) pill = 'Entrás en la próxima ronda · mirá la carrera 👀';
       rotate = isTouch && S.cssH > S.cssW && (m.phase === 'intro' || m.phase === 'race');
     }
