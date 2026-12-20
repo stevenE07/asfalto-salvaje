@@ -212,7 +212,6 @@ function hit(g, W, c, kind, sx, sy) {
     c.vx = c.vx * 0.25 + (dx / d) * 280; c.vy = c.vy * 0.25 + (dy / d) * 280;
     vibrate(g, c.p, [90, 40, 180]);
     if (W.game === 'battle') damage(g, W, c, 1);
-    if (W.game === 'monedas') dropCoins(g, W, c, Math.ceil(c.coins / 2));   // se te cae la mitad
     if (W.game === 'corona' && W.crown.holder === c) dropCrown(g, W);         // y la corona sale volando
   }
   c.spinDir = Math.random() < 0.5 ? -1 : 1;
@@ -227,7 +226,7 @@ const MOTIVOS = {
   camera: 'quedó atrás', pozo: 'se tragó el pozo', agua: 'se fue al agua', vacio: 'se cayó al vacío',
   barranco: 'se cayó al barranco', lava: 'se derritió en la lava', hielo: 'se hundió en el agua helada',
   barro: 'se hundió en el barro', arena: 'se lo tragó la arena', obra: 'se cayó en la obra',
-  plataforma: 'se cayó de la plataforma', bomba: 'explotó con la bomba',
+  plataforma: 'se cayó de la plataforma', bomba: 'explotó con la bomba', refugio: 'no llegó a una plataforma y se lo tragó la lava', lava: 'lo tiraron de la plataforma a la lava',
 };
 function eliminate(g, W, c, why) {
   if (!c.alive || W.over) return;
@@ -531,6 +530,8 @@ function stepCar(g, W, c, dt) {
   if (c.turbo > 0) { max *= 1.32; c.turbo -= dt; }   // turbo: un envión, no un cohete
   const patin = W.trait === 'patin';               // en el lago el freno casi no agarra
   if (brake) max *= patin ? 0.55 : 0.3;
+  // arriba de la plataforma con lava, frenando se clava: hay que aguantar los empujones
+  if (brake && W.game === 'refugio' && W.ref.lava) max = 0;
   let aLon;
   if (loose) aLon = -vLon * 1.5;
   else if (vLon < max) aLon = ACCEL * (c.turbo > 0 ? 1.8 : 1);
@@ -954,8 +955,9 @@ function carCollisions(g, W) {
       const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
       const rv = rvx * nx + rvy * ny;
       if (rv < 0) {
-        // en el lago todo resbala: los choques empujan el doble
-        const jn = ((-(1 + REST) * rv) / 2) * (W.trait === 'patin' ? 1.9 : 1);
+        // en el lago todo resbala: los choques empujan el doble. En el sumo
+        // también se empuja más: un buen topetazo te manda al borde
+        const jn = ((-(1 + REST) * rv) / 2) * (W.trait === 'patin' ? 1.9 : 1) * (W.game === 'sumo' ? SUMO_HIT : W.game === 'refugio' && W.ref.lava ? REF_HIT : 1);
         // el escudo empuja más; el rebote, muchísimo (y el que lo tiene casi no se mueve)
         const ka = (b.shield > 0 ? 1.9 : 1) * (b.bumper > 0 ? 2.8 : 1) * (a.bumper > 0 ? 0.35 : 1);
         const kb = (a.shield > 0 ? 1.9 : 1) * (a.bumper > 0 ? 2.8 : 1) * (b.bumper > 0 ? 0.35 : 1);
@@ -977,11 +979,6 @@ function carCollisions(g, W) {
         if (W.game === 'papa' && W.passCd <= 0 && (a === W.potato || b === W.potato)) givePotato(g, W, a === W.potato ? b : a, true);
         // la corona: el que choca al que la tiene se la roba
         if (W.game === 'corona' && W.crownCd <= 0 && (a === W.crown.holder || b === W.crown.holder)) grabCrown(g, W, a === W.crown.holder ? b : a);
-        // monedas: un choque fuerte le hace caer una al más lento
-        if (W.game === 'monedas' && spd > 330) {
-          const va = Math.hypot(a.vx, a.vy), vb = Math.hypot(b.vx, b.vy);
-          dropCoins(g, W, va < vb ? a : b, 1);
-        }
         if (spd > 200 && a.fxT <= 0) { a.fxT = 0.12; ev(g, { e: 'spk', x: r1(best.px), y: r1(best.py), n: 6 }); }
         bumpV = Math.max(bumpV, spd);
       }
@@ -1185,7 +1182,13 @@ function botThink(W, c, dt) {
     // cerrado (si no, se queda dando vueltas alrededor sin llegar nunca)
     const dObj = Math.hypot(tx - c.x, ty - c.y), dAng = Math.abs(angNorm(Math.atan2(ty - c.y, tx - c.x) - c.a));
     if (dObj < 520 && dAng > 0.9 && speed > 220) brake = true;
-    if (speed < 60) b.stuckT += dt; else b.stuckT = 0;
+    // en el refugio: cuando ya está adentro, frena y se queda quieto
+    const quedarse = meta && meta.stay ? meta.stay : 0;
+    const dMeta = quedarse ? Math.hypot(meta.x - c.x, meta.y - c.y) : Infinity;
+    if (dMeta < quedarse + 160 && speed > (dMeta < quedarse + 60 ? 40 : 130)) brake = true;
+    if (dMeta < quedarse) { inp.l = inp.r = false; inp.b = speed > 20 || !!meta.anchor; b.mag = 0.35; return; }
+    // (cerca de donde se quiere quedar, andar despacio no es estar trabado)
+    if (speed < 60 && dMeta > quedarse + 160) b.stuckT += dt; else b.stuckT = 0;
     if (b.stuckT > 0.8) { inp.l = true; inp.r = false; inp.b = false; if (b.stuckT > 1.6) b.stuckT = 0; return; }
   }
   // contra el viento: apunta un poco para el lado del que sopla
@@ -1235,11 +1238,55 @@ function botWantsItem(W, c) {
 }
 
 // ================================================================== minijuegos
-// Fútbol, sumo, papa caliente, pintura y monedas. Usan las mismas arenas, los
-// mismos autos y la misma física; cambia el objetivo.
+// Fútbol, sumo, papa caliente, pintura, corona y refugios. Usan las mismas
+// arenas, los mismos autos y la misma física; cambia el objetivo.
 const BALL_R = 46, BALL_M = 0.4, BALL_DRAG = 0.42;
-const SUMO_FROM = 12, SUMO_LEN = 35, SUMO_MIN = 0.36;   // la plataforma se achica
-const COINS_ON = 14;
+// Sumo: la plataforma flota en un volcán. Se empieza a desmoronar casi enseguida,
+// los choques empujan más y por las grietas salen chorros de vapor que te tiran
+// para afuera (avisan antes con un círculo rojo).
+const SUMO_FROM = 3, SUMO_LEN = 28, SUMO_MIN = 0.34;    // la plataforma se achica
+const SUMO_HIT = 1.6;                                   // cuánto más empujan los choques
+const GEY_R = 175, GEY_WARN = 1.1, GEY_PUSH = 560;     // chorros de vapor
+const geyCada = (t) => Math.max(1.4, 3.2 - t * 0.05);   // cada vez más seguido
+
+function stepGeysers(g, W, dt, t) {
+  const A = W.map, cx = A.w / 2, cy = A.h / 2;
+  W.geyT -= dt;
+  if (t > 2 && W.geyT <= 0) {
+    W.geyT = geyCada(t);
+    // casi siempre debajo de alguien (si no, nadie se movería), a veces al azar
+    const vivos = W.cars.filter((c) => c.alive);
+    let x, y;
+    if (vivos.length && Math.random() < 0.7) {
+      const o = vivos[Math.floor(Math.random() * vivos.length)], a = rand(0, TAU), d = rand(0, 90);
+      x = o.x + Math.cos(a) * d; y = o.y + Math.sin(a) * d;
+    } else { const a = rand(0, TAU), d = Math.sqrt(Math.random()) * W.platR * 0.85; x = cx + Math.cos(a) * d; y = cy + Math.sin(a) * d; }
+    const d = Math.hypot(x - cx, y - cy), lim = Math.max(0, W.platR - 60);
+    if (d > lim) { x = cx + ((x - cx) / d) * lim; y = cy + ((y - cy) / d) * lim; }
+    W.geys.push({ x: r1(x), y: r1(y), t: GEY_WARN, r: GEY_R });
+    ev(g, { e: 'sfx', s: 'gust' });
+  }
+  for (let i = W.geys.length - 1; i >= 0; i--) {
+    const q = W.geys[i];
+    q.t -= dt;
+    if (q.t > 0) continue;
+    W.geys.splice(i, 1);
+    ev(g, { e: 'geiser', x: q.x, y: q.y, r: q.r });
+    for (const c of W.cars) {
+      if (!c.alive) continue;
+      const dx = c.x - q.x, dy = c.y - q.y, d = Math.hypot(dx, dy);
+      if (d > q.r + CAR_R * 0.5) continue;
+      // para afuera del chorro (si estaba justo encima, para afuera de la plataforma)
+      let nx, ny;
+      if (d > 8) { nx = dx / d; ny = dy / d; } else { const e = Math.hypot(c.x - cx, c.y - cy) || 1; nx = (c.x - cx) / e; ny = (c.y - cy) / e; }
+      const k = GEY_PUSH * (0.55 + 0.45 * (1 - d / q.r));
+      if (c.shield > 0) { c.shield = 0; c.invuln = 0.35; ev(g, { e: 'block', x: r1(c.x), y: r1(c.y) }); continue; }
+      c.vx += nx * k; c.vy += ny * k;
+      c.av = clamp(c.av + rand(-4, 4), -11, 11);
+      vibrate(g, c.p, [60, 30, 90]);
+    }
+  }
+}
 
 function initGame(W) {
   const A = W.map;
@@ -1248,96 +1295,129 @@ function initGame(W) {
     W.goals = [0, 0]; W.kickoff = 0;
   } else if (W.game === 'sumo') {
     W.platR = A.round;
+    W.geys = []; W.geyT = 0;
   } else if (W.game === 'papa') {
     W.potato = null; W.potT = 0; W.passCd = 0;
   } else if (W.game === 'pintura') {
     W.pw = Math.ceil(A.w / PAINT_CELL); W.ph = Math.ceil(A.h / PAINT_CELL);
     W.paint = new Uint8Array(W.pw * W.ph);
-  } else if (W.game === 'monedas') {
-    W.coins = [];
-  } else if (W.game === 'zona') {
-    W.zone = { x: A.w / 2, y: A.h / 2, r: ZONE_R };
-    W.zoneNext = ZONE_EVERY;
-  } else if (W.game === 'bolos') {
-    W.pins = []; W.racks = [];
-    for (const [x, y, a] of [[A.w * 0.27, A.h * 0.5, 0], [A.w * 0.73, A.h * 0.28, Math.PI], [A.w * 0.73, A.h * 0.72, Math.PI]]) {
-      W.racks.push({ x, y, a, t: 0 });
-    }
-    W.racks.forEach((r, k) => setRack(null, W, k));
   } else if (W.game === 'corona') {
     W.crown = { holder: null, x: A.w / 2, y: A.h / 2 - 230, t0: 0 };
     W.crownCd = 0;
+  } else if (W.game === 'refugio') {
+    // est: 0 = calma (sin plataformas), 1 = cuenta regresiva, 2 = lava (encerrados arriba)
+    W.ref = { est: 0, t: 1.2, n: 0, total: 0, zonas: [], lava: false };
+    for (const c of W.cars) c.refZ = -1;
   }
-  for (const c of W.cars) { c.goals = 0; c.coins = 0; c.pts = 0; }
+  for (const c of W.cars) { c.goals = 0; c.pts = 0; }
 }
 
-// ---- rey de la colina
-const ZONE_R = 240, ZONE_EVERY = 12;
-// ---- bolos: 10 pinos en triángulo por juego, mirando hacia el ángulo a
-const PIN_R = 15, PIN_GAP = 44;
-let pinId = 1;
-function setRack(g, W, k) {
-  const r = W.racks[k];
-  W.pins = W.pins.filter((p) => p.rack !== k);
-  const fx = Math.cos(r.a), fy = Math.sin(r.a), nx = -fy, ny = fx;
-  for (let fila = 0; fila < 4; fila++) {
-    for (let j = 0; j <= fila; j++) {
-      const lat = (j - fila / 2) * PIN_GAP, lon = fila * PIN_GAP * 0.87;
-      W.pins.push({ id: pinId++, rack: k, x: r.x + fx * lon + nx * lat, y: r.y + fy * lon + ny * lat, vx: 0, vy: 0, down: 0, by: null });
+// ---- refugios: el fondo de un volcán. Cada tanda suben unas plataformas de
+// piedra y arranca la cuenta; cuando llega a cero, revienta el volcán y la
+// lava tapa todo el piso. El que no está arriba de una plataforma se derrite,
+// y los que llegaron tienen que aguantar arriba hasta que la lava baja: la
+// plataforma se va desarmando por los bordes y el que se cae (o lo tiran) se derrite.
+// La cuenta arranca larga y se va achicando.
+const REF_T0 = 8, REF_DT = 0.7, REF_TMIN = 2.4;     // segundos de cuenta: 8, 7.3, 6.6... hasta 2.4
+const REF_R0 = 175, REF_RMIN = 115;                 // las plataformas también se achican un poco
+const REF_LAVA = 5;                                 // segundos de lava (aguantando arriba)
+const REF_ENCOGE = 0.72;                            // con la lava, la plataforma se achica (después del primer segundo)
+const REF_HIT = 1.25;                               // y los choques empujan más fuerte
+const REF_AMAGUE = 1.6, REF_CALMA = 1.5;            // si nadie llegó el volcán solo amaga; la lava tarda en bajar
+const refTiempo = (n) => Math.max(REF_TMIN, REF_T0 - REF_DT * n);
+const vivosEn = (W) => W.cars.reduce((n, c) => n + (c.alive ? 1 : 0), 0);
+const zonaDe = (W, c) => W.ref.zonas.findIndex((z) => Math.hypot(c.x - z.x, c.y - z.y) < z.r);
+function refZonas(W) {
+  const A = W.map, R = W.ref;
+  const vivos = W.cars.filter((c) => c.alive);
+  // con muchos autos hay más plataformas, así se reparten (y se empujan)
+  const cant = clamp(Math.ceil(vivos.length / 2), 1, 3);
+  const r = Math.max(REF_RMIN, REF_R0 - 8 * R.n);
+  R.zonas = [];
+  for (let k = 0; k < cant; k++) {
+    let best = null, bs = -Infinity;
+    for (let i = 0; i < 30; i++) {
+      const [x, y] = freeSpot(A, r + 50);
+      // lejos de las otras plataformas y sin nadie ya parado encima (hay que moverse)
+      let sc = 0;
+      for (const z of R.zonas) sc -= Math.max(0, 560 - Math.hypot(x - z.x, y - z.y)) * 3;
+      for (const c of vivos) sc -= Math.max(0, r + 220 - Math.hypot(x - c.x, y - c.y)) * 2;
+      sc += Math.random() * 60;
+      if (sc > bs) { bs = sc; best = { x: r1(x), y: r1(y), r }; }
     }
+    R.zonas.push(best);
   }
-  r.t = 0;
+  R.T = refTiempo(R.n); R.t = R.T; R.est = 1; R.lava = false;
 }
-function knockPin(g, W, p, by) {
-  if (p.down) return;
-  p.down = 1.2; p.by = by;
-  if (by) by.pts += 1;
-  ev(g, { e: 'pin', x: r1(p.x), y: r1(p.y) });
+// el primer segundo de lava el borde todavía sostiene (para acomodarse el que llegó justo)
+const REF_BARANDA = 1;
+function refEncerrar(g, W, c) {
+  const z = W.ref.zonas[c.refZ];
+  if (!z) return;
+  const dx = c.x - z.x, dy = c.y - z.y, d = Math.hypot(dx, dy) || 1, lim = z.r - CAR_R * 0.7;
+  if (d <= lim) return;
+  const nx = dx / d, ny = dy / d;
+  c.x = z.x + nx * lim; c.y = z.y + ny * lim;
+  const vn = c.vx * nx + c.vy * ny;
+  if (vn > 0) {
+    c.vx -= 1.4 * vn * nx; c.vy -= 1.4 * vn * ny;
+    if (vn > 120) wallFx(g, c, c.x + nx * CAR_R, c.y + ny * CAR_R, vn);
+  }
 }
-function stepPins(g, W, dt) {
-  const A = W.map;
-  for (const p of W.pins) {
-    p.vx *= Math.exp(-2.2 * dt); p.vy *= Math.exp(-2.2 * dt);
-    p.x += p.vx * dt; p.y += p.vy * dt;
-    if (p.x < PIN_R || p.x > A.w - PIN_R) { p.vx *= -0.6; p.x = clamp(p.x, PIN_R, A.w - PIN_R); }
-    if (p.y < PIN_R || p.y > A.h - PIN_R) { p.vy *= -0.6; p.y = clamp(p.y, PIN_R, A.h - PIN_R); }
-    if (p.down) p.down -= dt;
-    // los autos: el pino sale disparado y si va rápido, se cae
+function stepRefugio(g, W, dt) {
+  const R = W.ref;
+  R.t -= dt;
+  if (R.est === 1) {
+    // el pip de los últimos segundos (y el volcán que retumba)
+    const s = Math.ceil(R.t);
+    if (s <= 3 && s >= 1 && s !== R.pip) { R.pip = s; ev(g, { e: 'sfx', s: 'tick' }); ev(g, { e: 'sfx', s: 'erupt' }); }
+  }
+  if (R.est === 2 && R.lava) {
+    // la plataforma se desarma por los bordes; el que queda afuera se derrite
+    const k = 1 - (1 - REF_ENCOGE) * clamp((REF_LAVA - REF_BARANDA - R.t) / (REF_LAVA - REF_BARANDA), 0, 1);
+    for (const z of R.zonas) z.r = z.r0 * k;
     for (const c of W.cars) {
       if (!c.alive) continue;
-      const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy), m = PIN_R + 22;
-      if (d >= m || d < 1e-6) continue;
-      const nx = dx / d, ny = dy / d;
-      p.x = c.x + nx * m; p.y = c.y + ny * m;
-      const vn = (p.vx - c.vx) * nx + (p.vy - c.vy) * ny;
-      if (vn < 0) { p.vx -= 1.7 * vn * nx; p.vy -= 1.7 * vn * ny; c.vx *= 0.985; c.vy *= 0.985; }
-      if (Math.hypot(p.vx, p.vy) > 90) knockPin(g, W, p, c);
+      if (R.t > REF_LAVA - REF_BARANDA) { refEncerrar(g, W, c); continue; }
+      const z = R.zonas[c.refZ];
+      if (z && Math.hypot(c.x - z.x, c.y - z.y) < z.r + CAR_R * 0.4) continue;   // (con media rueda afuera todavía aguanta)
+      if (zonaDe(W, c) >= 0) { c.refZ = zonaDe(W, c); continue; }
+      ev(g, { e: 'quema', x: r1(c.x), y: r1(c.y) });
+      eliminate(g, W, c, 'lava');
     }
   }
-  // pino contra pino: el que viene volando voltea al otro (y el punto es del mismo)
-  for (let i = 0; i < W.pins.length; i++) {
-    const a = W.pins[i];
-    for (let j = i + 1; j < W.pins.length; j++) {
-      const b = W.pins[j];
-      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-      if (d >= PIN_R * 2 || d < 1e-6) continue;
-      const nx = dx / d, ny = dy / d, ov = (PIN_R * 2 - d) / 2;
-      a.x -= nx * ov; a.y -= ny * ov; b.x += nx * ov; b.y += ny * ov;
-      const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-      if (rv >= 0) continue;
-      a.vx += rv * nx * 0.9; a.vy += rv * ny * 0.9; b.vx -= rv * nx * 0.9; b.vy -= rv * ny * 0.9;
-      const quien = a.by || b.by;
-      if (Math.hypot(a.vx, a.vy) > 90) knockPin(g, W, a, quien);
-      if (Math.hypot(b.vx, b.vy) > 90) knockPin(g, W, b, quien);
-    }
+  if (R.t > 0) return;
+  if (R.est === 0) {
+    refZonas(W); R.pip = 0;
+    ev(g, { e: 'sfx', s: 'zone' });   // (el aviso lo da el HUD con la cuenta)
+    return;
   }
-  W.pins = W.pins.filter((p) => !p.down || p.down > 0);
-  // cuando se cae un juego entero, aparece otro al rato
-  W.racks.forEach((r, k) => {
-    if (W.pins.some((p) => p.rack === k)) return;
-    r.t += dt;
-    if (r.t > 2) setRack(g, W, k);
-  });
+  if (R.est === 1) {
+    const vivos = W.cars.filter((c) => c.alive);
+    for (const c of vivos) c.refZ = zonaDe(W, c);
+    const afuera = vivos.filter((c) => c.refZ < 0);
+    R.n++; R.total++;
+    if (afuera.length === vivos.length) {
+      // nadie llegó: el volcán solo amaga (si no, se terminaría sin ganador)
+      ev(g, { e: 'sfx', s: 'erupt' });   // (el HUD avisa que amagó)
+      for (const c of vivos) c.refZ = -1;
+      R.est = 2; R.t = REF_AMAGUE; R.lava = false;
+      return;
+    }
+    // ¡revienta! la lava tapa el piso
+    R.est = 2; R.t = REF_LAVA; R.lava = true;
+    for (const z of R.zonas) z.r0 = z.r;
+    ev(g, { e: 'lava' });
+    for (const c of afuera) {
+      ev(g, { e: 'quema', x: r1(c.x), y: r1(c.y) });
+      eliminate(g, W, c, 'refugio');
+    }
+    if (!afuera.length) ev(g, { e: 'toast', text: '🌋 ¡Todos arriba! La próxima, más rápido', c: '#7dffb0' });
+    return;
+  }
+  // la lava baja: se hunden las plataformas y al rato salen otras
+  for (const c of W.cars) c.refZ = -1;
+  R.est = 0; R.t = REF_CALMA; R.zonas = []; R.lava = false;
 }
 
 // ---- la corona: se la roba el que choca al que la tiene
@@ -1354,7 +1434,7 @@ function dropCrown(g, W) {
   ev(g, { e: 'spk', x: r1(h.x), y: r1(h.y), n: 14, c: '#ffd23f' });
 }
 
-// lugar libre adentro de la arena (sin obstáculos), para monedas
+// lugar libre adentro de la arena (sin obstáculos)
 function freeSpot(A, m) {
   for (let k = 0; k < 40; k++) {
     const x = rand(m, A.w - m), y = rand(m, A.h - m);
@@ -1367,8 +1447,7 @@ function freeSpot(A, m) {
 }
 
 function gameScore(W, c) {
-  if (W.game === 'zona' || W.game === 'bolos' || W.game === 'corona') return Math.floor(c.pts);
-  if (W.game === 'monedas') return c.coins;
+  if (W.game === 'corona') return Math.floor(c.pts);
   if (W.game === 'futbol') return c.goals;
   if (W.game === 'pintura') {
     const v = W.cars.indexOf(c) + 1;
@@ -1483,18 +1562,6 @@ function givePotato(g, W, c, de) {
   if (!de) ev(g, { e: 'toast', text: `🧨 ¡${c.name} tiene la bomba!`, c: c.color });
 }
 
-function dropCoins(g, W, c, n) {
-  n = Math.min(n, c.coins);
-  if (n <= 0) return;
-  c.coins -= n;
-  for (let k = 0; k < n; k++) {
-    const a = rand(0, TAU), d = rand(60, 170);
-    const x = clamp(c.x + Math.cos(a) * d, 60, W.map.w - 60), y = clamp(c.y + Math.sin(a) * d, 60, W.map.h - 60);
-    W.coins.push({ id: ++g.oid, x, y, v: 1, t0: 0.6 });
-  }
-  ev(g, { e: 'sfx', s: 'coinDrop' });
-}
-
 // cada paso de los minijuegos (antes de las reglas)
 function stepGame(g, W, dt) {
   const A = W.map, t = W.time - W.raceStart;
@@ -1504,9 +1571,10 @@ function stepGame(g, W, dt) {
   } else if (W.game === 'sumo') {
     W.platR = A.round * (1 - (1 - SUMO_MIN) * clamp((t - SUMO_FROM) / SUMO_LEN, 0, 1));
     // si igual nadie se cae, después de un rato la plataforma desaparece del todo
-    const fin = SUMO_FROM + SUMO_LEN + 12;
+    const fin = SUMO_FROM + SUMO_LEN + 8;
     if (t > fin) W.platR = A.round * SUMO_MIN * (1 - clamp((t - fin) / 12, 0, 1));
-    if (t > SUMO_FROM && !W.sdOn) { W.sdOn = true; ev(g, { e: 'toast', text: '¡La plataforma se achica!', c: '#ff4d4d' }); ev(g, { e: 'sfx', s: 'sudden' }); }
+    if (t > SUMO_FROM && !W.sdOn) { W.sdOn = true; ev(g, { e: 'toast', text: '¡La plataforma se desmorona!', c: '#ff4d4d' }); ev(g, { e: 'sfx', s: 'sudden' }); }
+    stepGeysers(g, W, dt, t);
     for (const c of W.cars) {
       if (!c.alive || c.air > 0) continue;
       if (Math.hypot(c.x - A.w / 2, c.y - A.h / 2) > W.platR + CAR_R * 0.3) sumoFall(g, W, c);
@@ -1533,20 +1601,8 @@ function stepGame(g, W, dt) {
         if ((mx - c.x) ** 2 + (my - c.y) ** 2 < 62 * 62) W.paint[j * W.pw + i] = k + 1;
       }
     }
-  } else if (W.game === 'zona') {
-    // la zona se muda cada tanto; adentro solo suma el doble que compartida
-    if (t >= W.zoneNext) {
-      W.zoneNext = t + ZONE_EVERY;
-      let p;
-      for (let k = 0; k < 20; k++) { p = freeSpot(A, ZONE_R + 40); if (Math.hypot(p[0] - W.zone.x, p[1] - W.zone.y) > 700) break; }
-      W.zone.x = p[0]; W.zone.y = p[1];
-      ev(g, { e: 'toast', text: '⛰️ ¡La zona se mudó!', c: '#ffd23f' });
-      ev(g, { e: 'sfx', s: 'zone' });
-    }
-    const adentro = W.cars.filter((c) => c.alive && Math.hypot(c.x - W.zone.x, c.y - W.zone.y) < W.zone.r);
-    for (const c of adentro) c.pts += dt * (adentro.length === 1 ? 1 : 0.5);
-  } else if (W.game === 'bolos') {
-    stepPins(g, W, dt);
+  } else if (W.game === 'refugio') {
+    stepRefugio(g, W, dt);
   } else if (W.game === 'corona') {
     W.crownCd = Math.max(0, W.crownCd - dt);
     const cr = W.crown;
@@ -1555,22 +1611,6 @@ function stepGame(g, W, dt) {
     else {
       cr.t0 = Math.max(0, cr.t0 - dt);
       if (cr.t0 <= 0) for (const c of W.cars) if (c.alive && Math.hypot(c.x - cr.x, c.y - cr.y) < CAR_R + 28) { grabCrown(g, W, c); break; }
-    }
-  } else if (W.game === 'monedas') {
-    while (W.coins.filter((m) => m.v).length < COINS_ON) {
-      const [x, y] = freeSpot(A, 90);
-      W.coins.push({ id: ++g.oid, x, y, v: Math.random() < 0.12 ? 3 : 1, t0: 0 });
-    }
-    for (let i = W.coins.length - 1; i >= 0; i--) {
-      const m = W.coins[i];
-      if (m.t0 > 0) { m.t0 -= dt; continue; }
-      for (const c of W.cars) {
-        if (!c.alive || (c.x - m.x) ** 2 + (c.y - m.y) ** 2 > (CAR_R + 20) ** 2) continue;
-        c.coins += m.v;
-        ev(g, { e: 'coin', x: r1(m.x), y: r1(m.y), v: m.v });
-        W.coins.splice(i, 1);
-        break;
-      }
     }
   }
 }
@@ -1588,6 +1628,13 @@ function botGameTarget(W, c) {
     return { x: B.x - (dx / d) * 60, y: B.y - (dy / d) * 60, kick: true };
   }
   if (W.game === 'sumo') {
+    // si está encima de un chorro que avisa, se corre (para el lado del medio)
+    for (const q of W.geys) {
+      const dx = c.x - q.x, dy = c.y - q.y, d = Math.hypot(dx, dy);
+      if (d > q.r + 50 || q.t > GEY_WARN - (0.3 + 1.5 * (1 - c.bot.skill))) continue;   // (los torpes tardan en verlo)
+      const sx = q.x + (dx / (d || 1)) * (q.r + 150), sy = q.y + (dy / (d || 1)) * (q.r + 150);
+      return { x: (sx + cx) / 2, y: (sy + cy) / 2, safe: true };
+    }
     if (Math.hypot(c.x - cx, c.y - cy) > W.platR - 240) return { x: cx, y: cy, safe: true };
     const o = masCerca(otros);
     return o ? { x: o.x + o.vx * 0.25, y: o.y + o.vy * 0.25 } : { x: cx, y: cy };
@@ -1617,21 +1664,45 @@ function botGameTarget(W, c) {
     }
     return b.paintTo;
   }
-  if (W.game === 'monedas') {
-    const m = masCerca(W.coins.filter((q) => q.t0 <= 0));
-    return m || null;
-  }
-  if (W.game === 'zona') {
-    // cada bot apunta a un lugar distinto adentro de la zona
-    const a = c.p.color * 1.3 + W.time * 0.4;
-    return { x: W.zone.x + Math.cos(a) * W.zone.r * 0.45, y: W.zone.y + Math.sin(a) * W.zone.r * 0.45, kick: true };
-  }
-  if (W.game === 'bolos') {
-    const p = masCerca(W.pins.filter((q) => !q.down));
-    if (!p) return null;
-    // entra al pino desde el lado de afuera del juego, así voltea a los de atrás
-    const r = W.racks[p.rack], dx = p.x - r.x, dy = p.y - r.y, d = Math.hypot(dx, dy) || 1;
-    return { x: p.x - (dx / d) * 10, y: p.y - (dy / d) * 10, kick: true };
+  if (W.game === 'refugio') {
+    const R = W.ref, b = c.bot;
+    if (R.est === 0) {
+      // sin zonas: se queda dando vueltas cerca del medio, que de ahí llega a cualquier lado
+      const a = c.p.color * 1.7 + W.time * 0.5;
+      return { x: cx + Math.cos(a) * 380, y: cy + Math.sin(a) * 240 };
+    }
+    // con lava: se aguanta en el medio de la plataforma donde lo agarró (o no hace nada, si el volcán amagó)
+    if (R.est === 2) {
+      const z = R.zonas[c.refZ];
+      if (!z) return null;
+      // algunos, pasado el primer segundo, van a tirar al rival que comparte la plataforma
+      if (b.atkN !== R.total) { b.atkN = R.total; b.atk = Math.random() < (vivosEn(W) <= 3 ? 0.7 : 0.4); }
+      if (b.atk && R.lava && R.t < REF_LAVA - REF_BARANDA) {
+        let v = null, vd = Infinity;
+        for (const o of W.cars) if (o !== c && o.alive && o.refZ === c.refZ) { const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < vd) { vd = d; v = o; } }
+        if (v) {
+          // apunta un poco más allá del rival, para el lado del borde
+          const dx = v.x - z.x, dy = v.y - z.y, d = Math.hypot(dx, dy) || 1;
+          return { x: v.x + (dx / d) * 40, y: v.y + (dy / d) * 40, kick: true };
+        }
+      }
+      // si no, se va para el medio y ahí se clava frenando
+      return { x: z.x, y: z.y, kick: true, stay: z.r * 0.3, anchor: true };
+    }
+    if (b.refN !== R.total) {
+      // tanda nueva: tarda un poquito en reaccionar y elige la zona más cercana
+      b.refN = R.total; b.refT = rand(0.15, 0.7);
+      let bi = 0, bd = Infinity;
+      R.zonas.forEach((z, i) => { const d = Math.hypot(z.x - c.x, z.y - c.y) + rand(0, 120); if (d < bd) { bd = d; bi = i; } });
+      b.refZ = bi;
+    }
+    b.refT -= 1 / 60;
+    if (b.refT > 0 && R.est === 1) return null;
+    const z = R.zonas[b.refZ] || R.zonas[0];
+    if (!z) return null;
+    const a = c.p.color * 1.3;
+    const x = z.x + Math.cos(a) * z.r * 0.3, y = z.y + Math.sin(a) * z.r * 0.3;
+    return { x, y, kick: Math.hypot(z.x - c.x, z.y - c.y) < z.r + 260, stay: z.r * 0.5 };
   }
   if (W.game === 'corona') {
     const cr = W.crown;
@@ -1664,6 +1735,7 @@ function stepWorld(g, W, dt) {
     } else if (W.arena) {
       const imp = arenaConstrain(c, W.map, CAR_R, 0.45);
       if (imp > 0) wallFx(g, c, c.x, c.y, imp);
+      // refugios: con la lava abajo, no se puede bajar de la plataforma
     } else trackConstrain(g, W, c);
   }
   if (live) carCollisions(g, W);
@@ -1967,7 +2039,7 @@ function rules(g, W, dt) {
     if (t >= W.dur && !W.ending) finishByScore(g, W);
     return;
   }
-  if (W.game === 'sumo' || W.game === 'papa') {
+  if (W.game === 'sumo' || W.game === 'papa' || W.game === 'refugio') {
     const alive = W.cars.filter((c) => c.alive);
     if (alive.length <= 1 && !W.ending) { W.ending = 1.6; W.winner = alive[0] || null; W.over = true; }
     return;
@@ -2184,20 +2256,22 @@ function gameSnap(W) {
     s.b = [r1(W.ball.x), r1(W.ball.y)]; s.gl = W.goals;
   } else if (W.game === 'sumo') {
     s.r = r1(W.platR);
+    s.gy = W.geys.map((q) => [q.x, q.y, q.r, r2(q.t / GEY_WARN)]);   // chorros avisando (1 → 0)
   } else if (W.game === 'papa') {
     s.h = W.potato ? W.potato.p.id : 0; s.ht = r1(Math.max(0, W.potT) * 10) / 10;
   } else if (W.game === 'pintura') {
     let str = '';
     for (let i = 0; i < W.paint.length; i++) str += String.fromCharCode(48 + W.paint[i]);
     s.pg = str; s.pw = W.pw;
-  } else if (W.game === 'monedas') {
-    s.co = W.coins.map((m) => [m.id, r1(m.x), r1(m.y), m.v, m.t0 > 0 ? 1 : 0]);
   }
-  if (W.game === 'zona') s.z = [r1(W.zone.x), r1(W.zone.y), W.zone.r, Math.max(0, Math.ceil(W.zoneNext - t))];
-  if (W.game === 'bolos') s.pn = W.pins.map((p) => [p.id, r1(p.x), r1(p.y), p.down ? 1 : 0]);
+  if (W.game === 'refugio') {
+    const R = W.ref;
+    // estado, décimas que faltan, segundos que duró la cuenta, tanda y zonas
+    s.rf = [R.est, Math.max(0, Math.ceil(R.t * 10)), R.T || 0, R.total, R.zonas.map((z) => [z.x, z.y, Math.round(z.r)]), R.lava ? 1 : 0];
+  }
   if (W.game === 'corona') { s.ch = W.crown.holder ? W.crown.holder.p.id : 0; if (!W.crown.holder) s.cr = [r1(W.crown.x), r1(W.crown.y)]; }
-  // puntaje de cada auto (goles, monedas, segundos, pinos)
-  if (W.game !== 'sumo' && W.game !== 'papa' && W.game !== 'pintura') s.sc = W.cars.map((c) => [c.p.id, gameScore(W, c)]);
+  // puntaje de cada auto (goles, segundos con la corona)
+  if (W.game !== 'sumo' && W.game !== 'papa' && W.game !== 'pintura' && W.game !== 'refugio') s.sc = W.cars.map((c) => [c.p.id, gameScore(W, c)]);
   return s;
 }
 

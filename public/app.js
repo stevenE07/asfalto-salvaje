@@ -323,7 +323,12 @@
     $('btnMute').textContent = on ? '🔊' : '🔇';
     try { localStorage.setItem('as_mute', on ? '0' : '1'); } catch {}
   });
+  // la música se prende y apaga aparte de los efectos (queda tachada si está apagada)
+  const marcarMusica = () => { $('btnMusic').style.opacity = SFX.musicOn ? '1' : '0.4'; $('btnMusic').title = SFX.musicOn ? 'Apagar la música' : 'Prender la música'; };
+  marcarMusica();
+  $('btnMusic').addEventListener('click', () => { SFX.ensure(); SFX.toggleMusic(); marcarMusica(); });
   addEventListener('pointerdown', () => SFX.ensure());
+  addEventListener('keydown', () => SFX.ensure());
 
   let toastTimer = null;
   function toast(msg) {
@@ -544,6 +549,7 @@
     for (const c of S.cars.values()) {
       c.team = W.teams ? W.teams.get(c.id) : null;
       c.potato = !!(S.gs && S.gs.h && S.gs.h === c.id);
+      c.potLatido = c.potato ? S.ticFlash || 0 : 0;      // la bomba late con cada tic
       c.crown = !!(S.gs && S.gs.ch && S.gs.ch === c.id);
     }
     for (let k = 0; k < W.boxes.length; k++) W.boxes[k].active = cur.b[k] === '1';
@@ -587,6 +593,11 @@
         explosion(e.x, e.y, e.c, true); SFX.bigBoom(); SFX.elim(); S.shake = Math.max(S.shake, 0.6);
         break;
       case 'spk': sparks(e.x, e.y, e.n, e.c); break;
+      case 'lava': SFX.erupt(); SFX.bigBoom(); S.shake = Math.max(S.shake, 0.7); break;   // ¡revienta el volcán!
+      case 'quema':
+        // se lo tragó la lava: una columna de fuego donde estaba
+        for (let i = 0; i < 30; i++) part({ k: 'fire', x: e.x + rand(-30, 30), y: e.y + rand(-30, 30), vx: rand(-60, 60), vy: rand(-60, 60), life: rand(0.6, 1.3), max: 1.3, size: rand(20, 40), drag: 1 });
+        break;
       case 'thud': SFX.thud(e.v); if (e.v > 300) S.shake = Math.max(S.shake, e.v / 3000); break;
       case 'bump': SFX.bump(e.v); break;
       case 'pick':
@@ -612,13 +623,15 @@
         SFX.boing();
         for (let i = 0; i < 12; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.35, max: 0.35, size: 4, drag: 3, color: '#ff5ca7' });
         break;
-      case 'pin':
-        SFX.pin();
-        for (let i = 0; i < 6; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), life: 0.35, max: 0.35, size: 3, drag: 3, color: '#ffffff' });
-        break;
-      case 'coin':
-        SFX.coin();
-        for (let i = 0; i < (e.v > 1 ? 16 : 8); i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-200, 200), vy: rand(-200, 200), life: 0.4, max: 0.4, size: 3, drag: 3, color: e.v > 1 ? '#fff3a0' : '#ffd23f' });
+      case 'geiser':
+        // el chorro de vapor del sumo: una columna blanca que sale para todos lados
+        SFX.erupt(); S.shake = Math.max(S.shake, 0.3);
+        for (let i = 0; i < 34; i++) {
+          const a = Math.random() * TAU, sp = rand(80, 420);
+          part({ k: 'smoke', x: e.x + rand(-25, 25), y: e.y + rand(-25, 25), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.7, 1.4), max: 1.4, size: rand(20, 40), grow: 50, drag: 2.5, light: true });
+        }
+        for (let i = 0; i < 14; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-380, 380), vy: rand(-380, 380), life: 0.4, max: 0.4, size: 3, drag: 3, color: '#ffb347' });
+        part({ k: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, life: 0.4, max: 0.4, size: e.r, drag: 0 });
         break;
       case 'land':
         SFX.land();
@@ -699,6 +712,69 @@
   }
 
   // ------------------------------------------------------------------ cámara
+  // Papa caliente: la bomba hace tic-tac, cada vez más rápido y más agudo
+  // hasta que explota (los segundos que le quedan los manda el servidor)
+  function bombaTicTac(dt) {
+    const W = S.world, gs = S.gs;
+    if (!W || W.game !== 'papa' || W.phase !== 'race' || !gs || !gs.h || gs.ht == null) { S.ticT = 0; return; }
+    S.ticT = (S.ticT || 0) - dt;
+    S.ticFlash = Math.max(0, (S.ticFlash || 0) - dt * 9);
+    if (S.ticT > 0) return;
+    S.ticFlash = 1;
+    const queda = Math.max(0, gs.ht);
+    const k = clamp(1 - queda / 12, 0, 1);
+    S.ticAlt = !S.ticAlt;
+    SFX.bombTick(k, S.ticAlt);
+    S.ticT = clamp(0.07 + queda * 0.09, 0.07, 1);       // 10 s: un tic por segundo; al final, una ráfaga
+    if (queda < 3) S.shake = Math.max(S.shake, 0.04 * (3 - queda));
+  }
+
+  // Qué música va: tranquila en el menú y entre rondas, a fondo en las
+  // carreras y batallas, juguetona en los minijuegos; nada en el podio final
+  function elegirMusica() {
+    const m = S.meta, W = S.world;
+    let tema = 'menu';
+    if (m && m.phase === 'matchover') tema = null;
+    else if (W && (W.phase === 'race' || W.phase === 'intro')) tema = W.game === 'race' || W.game === 'battle' ? 'race' : 'mini';
+    SFX.music(tema);
+  }
+
+  // La caldera del volcán: humo y chispazos que salen de las grietas, cada
+  // vez más a medida que se acaba la cuenta; con la lava, fuego por todos lados
+  // menos arriba de las plataformas.
+  function refugioFx(dt) {
+    const W = S.world, rf = S.gs && S.gs.rf;
+    if (!W || W.game !== 'refugio' || !rf || W.phase !== 'race') return;
+    const A = W.map, [est, dec, T, , zonas, lava] = rf;
+    const fuera = (x, y) => !zonas.some(([zx, zy, zr]) => Math.hypot(x - zx, y - zy) < zr + 10);
+    const apuro = est === 1 && T ? 1 - dec / 10 / T : 0;
+    // humo de las grietas: poco al principio, mucho al final de la cuenta
+    const humo = (est === 1 ? 6 + 40 * apuro * apuro : est === 0 ? 10 : 0) * dt;
+    for (let i = 0; i < Math.floor(humo) + (Math.random() < humo % 1 ? 1 : 0); i++) {
+      const x = rand(60, A.w - 60), y = rand(60, A.h - 60);
+      if (!fuera(x, y)) continue;
+      part({ k: 'smoke', x, y, vx: rand(-15, 15), vy: rand(-15, 15), life: rand(1, 2), max: 2, size: rand(16, 30), drag: 0.5, grow: 25, light: est === 0 });
+      if (est === 1 && Math.random() < apuro) part({ k: 'fire', x, y, vx: rand(-30, 30), vy: rand(-30, 30), life: rand(0.3, 0.6), max: 0.6, size: rand(10, 18), drag: 2 });
+    }
+    // últimos segundos: el piso tiembla cada vez más
+    if (est === 1 && dec <= 30) S.shake = Math.max(S.shake, 0.06 + 0.1 * (1 - dec / 30));
+    // lava: llamaradas y burbujas por todo el piso
+    if (est === 2 && lava) {
+      const n = 70 * dt;
+      for (let i = 0; i < Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); i++) {
+        const x = rand(30, A.w - 30), y = rand(30, A.h - 30);
+        if (!fuera(x, y)) continue;
+        part({ k: 'fire', x, y, vx: rand(-40, 40), vy: rand(-40, 40), life: rand(0.4, 0.9), max: 0.9, size: rand(14, 30), drag: 1.5 });
+        if (Math.random() < 0.25) part({ k: 'spark', x, y, vx: rand(-200, 200), vy: rand(-200, 200), life: 0.4, max: 0.4, size: 3, drag: 3, color: '#ffcf4a' });
+      }
+      // el borde de cada plataforma se desarma: chispas y pedazos que caen
+      for (const [zx, zy, zr] of zonas) if (Math.random() < 14 * dt) {
+        const a = Math.random() * TAU;
+        sparks(zx + Math.cos(a) * zr, zy + Math.sin(a) * zr, 3, '#ffb030');
+      }
+    }
+  }
+
   function fitZoom(A) { return Math.max((A.w + 200) / VIEW_W, (A.h + 300) / VIEW_H); }
   function updateCamera(dt) {
     const W = S.world;
@@ -739,6 +815,17 @@
     if (W.game === 'futbol') {
       // en el fútbol se ve la cancha entera: la pelota importa más que tu auto
       tz = fitZoom(A) * 0.98; tx = A.w / 2; ty = A.h / 2;
+    } else if (W.game === 'refugio' || W.game === 'papa' || W.game === 'corona') {
+      // canchas chicas: se ven casi enteras, corridas apenas hacia tu auto
+      tz = fitZoom(A) * 0.94;
+      tx = A.w / 2; ty = A.h / 2;
+      if (mine && mine.alive) { tx += (mine.x - tx) * 0.2; ty += (mine.y - ty) * 0.2; }
+    } else if (W.game === 'sumo') {
+      // la plataforma entera: a medida que se desmorona, la cámara se acerca
+      const r = (S.gs && S.gs.r) || A.round;
+      tz = clamp((r * 2 + 380) / VIEW_H, 0.9, fitZoom(A));
+      tx = A.w / 2; ty = A.h / 2;
+      if (mine && mine.alive) { tx += (mine.x - tx) * 0.25; ty += (mine.y - ty) * 0.25; }
     } else if (mine && mine.alive && !S.me.tv) {
       tx = mine.x; ty = mine.y; tz = 1.05;
     } else {
@@ -803,6 +890,9 @@
     sampleWorld(now);
     updateCamera(dt);
     localEffects(dt);
+    refugioFx(dt);
+    bombaTicTac(dt);
+    elegirMusica();
     render(now / 1000);
     updateDomHud();
     requestAnimationFrame(frame);
@@ -929,6 +1019,13 @@
     for (const k of A.circles) { ctx.beginPath(); ctx.arc(x0 + k.x * sx, y0 + k.y * sy, k.r * sx, 0, TAU); ctx.fill(); }
     for (const q of A.rects) ctx.fillRect(x0 + q.x * sx, y0 + q.y * sy, q.w * sx, q.h * sy);
     if (W.sdOn && W.safeR > 0) { ctx.strokeStyle = '#ff4040'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x0 + (A.w / 2) * sx, y0 + (A.h / 2) * sy, W.safeR * sx, 0, TAU); ctx.stroke(); }
+    // los refugios, en verde (rojo en los últimos segundos)
+    const rf = S.gs && S.gs.rf;
+    if (rf) for (const [x, y, r] of rf[4]) {
+      const urge = rf[0] === 1 && rf[1] <= 30;
+      ctx.fillStyle = urge ? 'rgba(255,70,70,0.55)' : 'rgba(93,255,154,0.5)';
+      ctx.beginPath(); ctx.arc(x0 + x * sx, y0 + y * sy, Math.max(4, r * sx), 0, TAU); ctx.fill();
+    }
     for (const c of S.cars.values()) {
       if (!c.alive) continue;
       ctx.fillStyle = c.color.hex;
@@ -1115,13 +1212,7 @@
       const lp = best && best[1] > 0 && player(best[0]);
       return `${icono} ${mine != null ? `${que} ${mine}` : ''}${lp ? ` · va ganando ${lp.id === S.me.id ? 'vos' : lp.name} (${best[1]})` : ''}${reloj}`;
     };
-    if (W.game === 'monedas') {
-      txt = marcador('🪙', 'Tenés');
-    } else if (W.game === 'zona') {
-      txt = marcador('⛰️', 'Segundos en la zona:') + (gs.z ? ` · se muda en ${gs.z[3]}` : '');
-    } else if (W.game === 'bolos') {
-      txt = marcador('🎳', 'Pinos:');
-    } else if (W.game === 'corona') {
+    if (W.game === 'corona') {
       const h = player(gs.ch);
       txt = h ? (h.id === S.me.id ? `👑 ¡TENÉS LA CORONA! Escapate${reloj}` : `👑 ${h.name} tiene la corona: ¡chocalo!${reloj}`) : marcador('👑', 'Segundos con corona:');
       if (h && h.id === S.me.id) col = '#ffd23f';
@@ -1132,12 +1223,84 @@
     } else if (W.game === 'sumo') {
       const vivos = [...S.cars.values()].filter((c) => c.alive).length;
       txt = `🥋 Quedan ${vivos} en la plataforma`;
+      // si estás arriba de un chorro de vapor que avisa: ¡salí de ahí!
+      const me = S.cars.get(S.me.id);
+      if (me && me.alive && (gs.gy || []).some(([x, y, r]) => Math.hypot(me.x - x, me.y - y) < r + 20)) {
+        txt = '💨 ¡Sale vapor debajo tuyo! Movete'; col = `rgba(255,${150 + 80 * Math.sin(time * 14)},120,1)`;
+      }
+    } else if (W.game === 'refugio' && gs.rf) {
+      drawRefugio(W, gs.rf, w, top, time);
+      return;
     }
     if (!txt) return;
     ctx.font = `800 ${fs}px "Rubik", system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const tw = ctx.measureText(txt).width + 30;
     ctx.fillStyle = 'rgba(10,8,20,0.75)'; roundRect(w / 2 - tw / 2, y - fs, tw, fs * 2, 12); ctx.fill();
     ctx.fillStyle = col; ctx.fillText(txt, w / 2, y);
+  }
+
+  // Refugios: la cuenta grande arriba y si vos estás arriba de una plataforma o no
+  function drawRefugio(W, rf, w, top, time) {
+    const [est, dec, T, tanda, zonas, lava] = rf;
+    const vivos = [...S.cars.values()].filter((c) => c.alive).length;
+    const me = S.cars.get(S.me.id);
+    const adentro = me && me.alive && zonas.some(([x, y, r]) => Math.hypot(me.x - x, me.y - y) < r);
+    const fs = w < 600 ? 15 : 19, y = top + 36;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // renglón chico: cuántos quedan y de cuánto es la cuenta
+    const coma = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+    const info = `🌋 Quedan ${vivos} · tanda ${tanda + (est === 1 ? 1 : 0)}${T ? ` · cuenta de ${coma(T)} s` : ''}`;
+    ctx.font = `800 ${fs}px "Rubik", system-ui`;
+    const tw = ctx.measureText(info).width + 30;
+    ctx.fillStyle = 'rgba(10,8,20,0.75)'; roundRect(w / 2 - tw / 2, y - fs, tw, fs * 2, 12); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(info, w / 2, y);
+    if (est === 0 || (est === 2 && !lava)) {
+      ctx.font = `800 ${fs + 2}px "Rubik", system-ui`; ctx.fillStyle = '#ffd23f';
+      ctx.fillText(est === 0 ? 'La lava baja… atentos, que ya suben otras plataformas' : 'El volcán amagó… por esta vez', w / 2, y + fs * 2.4);
+      return;
+    }
+    const seg = dec / 10, big = clamp(w / 9, 56, 110);
+    const encerrado = est === 2;
+    const urge = !encerrado && seg <= 3;
+    // el número grande: en la cuenta, verde si estás arriba; con lava, los segundos que faltan para bajar
+    const pulso = urge ? 1 + 0.12 * Math.max(0, Math.sin(time * 12)) : 1;
+    ctx.save();
+    ctx.translate(w / 2, y + fs * 1.4 + big * 0.6);
+    ctx.scale(pulso, pulso);
+    ctx.font = `900 ${big}px "Rubik", system-ui`;
+    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(10,8,20,0.85)';
+    const num = (seg < 10 ? seg.toFixed(1).replace('.', ',') : String(Math.ceil(seg)));
+    ctx.strokeText(num, 0, 0);
+    ctx.fillStyle = encerrado ? '#ffb347' : adentro ? '#5dff9a' : urge ? '#ff4d4d' : '#ffffff';
+    ctx.fillText(num, 0, 0);
+    ctx.restore();
+    // si la plataforma más cercana queda fuera de la pantalla, una flecha en el borde
+    if (!encerrado && me && me.alive && !adentro && R && zonas.length) {
+      let z = zonas[0], bd = Infinity;
+      for (const q of zonas) { const d = Math.hypot(q[0] - me.x, q[1] - me.y); if (d < bd) { bd = d; z = q; } }
+      const h = S.cssH, p = R.project(z[0], z[1], 0), m = 46;
+      if (p[0] < m || p[0] > w - m || p[1] < top + 60 || p[1] > h - m) {
+        const c = R.project(me.x, me.y, 0), a = Math.atan2(p[1] - c[1], p[0] - c[0]);
+        const ax = clamp(p[0], m, w - m), ay = clamp(p[1], top + 60, h - m);
+        ctx.save(); ctx.translate(ax, ay); ctx.rotate(a);
+        ctx.fillStyle = urge ? '#ff4d4d' : '#5dff9a'; ctx.strokeStyle = 'rgba(10,8,20,0.85)'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-14, -16); ctx.lineTo(-6, 0); ctx.lineTo(-14, 16); ctx.closePath();
+        ctx.stroke(); ctx.fill(); ctx.restore();
+      }
+    }
+    let msg = null, fondo;
+    if (encerrado) { msg = me && me.alive ? '🔥 ¡Frená para clavarte! La plataforma se achica y te pueden tirar' : '🌋 ¡Lava! A ver quién aguanta arriba'; fondo = 'rgba(140,50,10,0.88)'; }
+    else if (me && me.alive) {
+      msg = adentro ? '✅ ¡Estás arriba! Que no te bajen' : '⚠️ ¡Subite a una plataforma antes de que reviente!';
+      fondo = adentro ? 'rgba(20,90,50,0.85)' : `rgba(150,20,20,${urge ? 0.7 + 0.25 * Math.sin(time * 12) : 0.8})`;
+    }
+    if (msg) {
+      ctx.font = `800 ${fs + 3}px "Rubik", system-ui`;
+      const mw = ctx.measureText(msg).width + 30, my = y + fs * 1.4 + big * 1.3;
+      ctx.fillStyle = fondo;
+      roundRect(w / 2 - mw / 2, my - fs, mw, fs * 2.1, 12); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(msg, w / 2, my + 1);
+    }
   }
 
   // El clima de la pista, dibujado arriba de la escena

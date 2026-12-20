@@ -75,10 +75,8 @@
     sumo: { name: 'Sumo', icon: '🥋', desc: 'Empujá a los demás afuera de la plataforma. Se va achicando.', items: ['turbo', 'wave', 'shield'] },
     papa: { name: 'Papa Caliente', icon: '🧨', desc: 'El que tiene la bomba se la pasa chocando a otro. Cuando explota, queda afuera.', items: null },
     pintura: { name: 'Pintura', icon: '🎨', desc: 'Pintá el piso con tu color. Gana el que pintó más en 60 segundos.', dur: 60, items: ['turbo', 'oil', 'wave', 'smoke'] },
-    monedas: { name: 'Monedas', icon: '🪙', desc: 'Juntá monedas. Si te pegan, se te caen. Gana el que tiene más en 60 segundos.', dur: 60, items: ['missile', 'mine', 'wave', 'turbo', 'shield'] },
-    zona: { name: 'Rey de la Colina', icon: '⛰️', desc: 'Quedate adentro de la zona, que se va mudando. Solo suma el doble. 60 segundos.', dur: 60, items: ['turbo', 'wave', 'oil', 'shield'] },
-    bolos: { name: 'Bolos', icon: '🎳', desc: 'Voltear pinos: cada uno es un punto. Cuando cae un juego entero, aparece otro. 60 segundos.', dur: 60, items: ['turbo', 'missile'] },
     corona: { name: 'La Corona', icon: '👑', desc: 'Sumás mientras tenés la corona. Chocá al que la tiene para robársela. 60 segundos.', dur: 60, items: ['turbo', 'oil', 'missile', 'shield'] },
+    refugio: { name: 'Refugios', icon: '🛟', desc: 'El volcán va a reventar: subite a una plataforma antes de que termine la cuenta. El que queda abajo se derrite, y arriba hay que aguantar: la plataforma se achica y te pueden tirar (frená para clavarte).', items: ['turbo', 'wave', 'oil', 'shield'] },
   };
 
   const MODES = {
@@ -90,10 +88,8 @@
     sumo: { name: 'Sumo', icon: '🥋', desc: GAMES.sumo.desc, items: true, arena: true, game: 'sumo', mini: true },
     papa: { name: 'Papa Caliente', icon: '🧨', desc: GAMES.papa.desc, items: false, arena: true, game: 'papa', mini: true },
     pintura: { name: 'Pintura', icon: '🎨', desc: GAMES.pintura.desc, items: true, arena: true, game: 'pintura', mini: true },
-    monedas: { name: 'Monedas', icon: '🪙', desc: GAMES.monedas.desc, items: true, arena: true, game: 'monedas', mini: true },
-    zona: { name: 'Rey de la Colina', icon: '⛰️', desc: GAMES.zona.desc, items: true, arena: true, game: 'zona', mini: true },
-    bolos: { name: 'Bolos', icon: '🎳', desc: GAMES.bolos.desc, items: true, arena: true, game: 'bolos', mini: true },
     corona: { name: 'La Corona', icon: '👑', desc: GAMES.corona.desc, items: true, arena: true, game: 'corona', mini: true },
+    refugio: { name: 'Refugios', icon: '🛟', desc: GAMES.refugio.desc, items: true, arena: true, game: 'refugio', mini: true },
   };
   const GAME_LIST = Object.keys(GAMES);
   const TEAMS = [{ name: 'Naranja', hex: '#ff8a1f' }, { name: 'Celeste', hex: '#22b8f0' }];

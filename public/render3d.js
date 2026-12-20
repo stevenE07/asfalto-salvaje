@@ -1490,42 +1490,391 @@ function buildArenaScene(A) {
   }
   if (A.game === 'futbol') buildPitch(A, root);
   if (A.game === 'pintura') buildPaintLayer(A, root);
-  if (A.game === 'bolos') {
-    // pistas de bolos: tablones de madera claros con flechitas, debajo de cada juego de pinos
-    const madera = lam({ color: 0xe2c08a }), linea = bas({ color: 0x8a5a2a });
-    for (const [x, y, a] of [[A.w * 0.27, A.h * 0.5, 0], [A.w * 0.73, A.h * 0.28, Math.PI], [A.w * 0.73, A.h * 0.72, Math.PI]]) {
-      const m = mesh(['box', 560, 1, 260], madera);
-      m.position.set(x - Math.cos(a) * 150, 0.6, y); root.add(m);
-      for (let k = -2; k <= 2; k++) {
-        const fl = mesh(['cone', 8, 20, 3], linea);
-        fl.rotation.z = a === 0 ? -Math.PI / 2 : Math.PI / 2;
-        fl.position.set(x - Math.cos(a) * 330, 2, y + k * 45); root.add(fl);
-      }
-    }
-  }
+  if (A.game === 'refugio') buildCaldera(A, root);
   if (A.game === 'corona') {
     // las almenas del castillo arriba de las paredes
     for (let x = 40; x < A.w; x += 120) for (const z of [-24, A.h + 24]) { const m = mesh(['box', 50, 24, 50], lam({ color: 0x9a8f7a })); m.position.set(x, 104, z); root.add(m); }
   }
-  if (A.game === 'monedas') {
-    // la bóveda: un piso con baldosas doradas en el medio
-    const r = mesh(['ring', 150, 190, 40], bas({ color: 0xe8b830 }));
-    r.position.set(A.w / 2, 1, A.h / 2); root.add(r);
-  }
-  const pMat = lam({ color: 0x24262b }), rimMat = lam({ color: th.wallA });
+  const tk = A.themeKey;
+  const pMat = lam({ color: tk === 'castillo' ? 0x8a8270 : tk === 'hardcore' ? 0x2a1c1c : 0x24262b }), rimMat = lam({ color: th.wallA });
   for (const k of A.circles) {
     const m = mesh(['cyl', k.r, k.r, 74, 24], pMat);
     m.position.set(k.x, 37, k.y); root.add(m);
     const r = mesh(['cyl', k.r + 4, k.r + 4, 9, 24], rimMat);
     r.position.set(k.x, 76, k.y); root.add(r);
   }
-  const cols = [0xb5452f, 0x2f6db5, 0x3f8f4a];
+  const cols = tk === 'castillo' ? [0x8a8270, 0x7d7564, 0x948c7a] : [0xb5452f, 0x2f6db5, 0x3f8f4a];
   A.rects.forEach((q, i) => {
     const m = mesh(['box', q.w, 58, q.h], lam({ color: cols[i % 3] }));
     m.position.set(q.x + q.w / 2, 29, q.y + q.h / 2);
     root.add(m);
   });
+  dressArena(A, root);
   return root;
+}
+
+// ---- los alrededores de cada arena: como en las pistas, cada lugar cuenta
+// algo. Lo de afuera va pasando las paredes (no se choca); adentro, sólo cosas
+// pintadas en el piso o pegadas a las paredes, para que no engañen.
+function stripeTexture(a, b) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c = cv.getContext('2d');
+  c.fillStyle = b; c.fillRect(0, 0, 64, 64);
+  c.fillStyle = a;
+  for (let i = -64; i < 128; i += 32) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 16, 0); c.lineTo(i + 16 - 64, 64); c.lineTo(i - 64, 64); c.fill(); }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function dressArena(A, root) {
+  const rnd = rng(A.w * 7 + A.h * 13 + A.name.length * 101);
+  const tk = A.themeKey, W = A.w, H = A.h;
+  const add = (o) => { root.add(o); return o; };
+  // algo pintado en el piso (adentro o afuera)
+  const decal = (spec, color, op, x, z, ry, sx, sz, y) => {
+    const m = mesh(spec, bas({ color, transparent: op < 1, opacity: op, depthWrite: false }));
+    m.position.set(x, y == null ? 0.4 : y, z); m.rotation.y = ry || 0; m.scale.set(sx || 1, 1, sz || 1);
+    return add(m);
+  };
+  // un punto afuera de las paredes, entre d0 y d1 de distancia, sin pisar lo ya puesto
+  const usados = [];
+  const afuera = (d0, d1, r, lados) => {
+    for (let n = 0; n < 30; n++) {
+      const lado = lados ? lados[Math.floor(rnd() * lados.length)] : Math.floor(rnd() * 4);
+      const d = 48 + d0 + rnd() * (d1 - d0);
+      let x, z;
+      if (lado === 0) { x = -300 + rnd() * (W + 600); z = -d; }
+      else if (lado === 1) { x = -300 + rnd() * (W + 600); z = H + d; }
+      else if (lado === 2) { x = -d; z = -300 + rnd() * (H + 600); }
+      else { x = W + d; z = -300 + rnd() * (H + 600); }
+      if (usados.some((u) => Math.hypot(u[0] - x, u[1] - z) < u[2] + r)) continue;
+      usados.push([x, z, r]);
+      return [x, z];
+    }
+    return null;
+  };
+  // paneles pegados a la cara de adentro de las paredes
+  const paneles = (cada, ancho, alto, y, colores, lados = [0, 1, 2, 3]) => {
+    const L = [];
+    for (const lado of lados) {
+      const largo = lado < 2 ? W : H;
+      for (let s = cada / 2, i = 0; s < largo; s += cada, i++) {
+        if (A.goal && lado >= 2 && Math.abs(s - H / 2) < A.goal / 2 + ancho) continue;   // la boca del arco
+        const c = colores[i % colores.length];
+        if (lado === 0) L.push({ x: s, y, z: 1.5, sx: ancho, sy: alto, sz: 3, c });
+        if (lado === 1) L.push({ x: s, y, z: H - 1.5, sx: ancho, sy: alto, sz: 3, c });
+        if (lado === 2) L.push({ x: 1.5, y, z: s, sx: 3, sy: alto, sz: ancho, c });
+        if (lado === 3) L.push({ x: W - 1.5, y, z: s, sx: 3, sy: alto, sz: ancho, c });
+      }
+    }
+    add(inst(['box', 1, 1, 1], L));
+  };
+  // franja a rayas al pie de las paredes
+  const franjaPeligro = (a, b, ancho) => {
+    for (const [x, z, w, d] of [[W / 2, ancho / 2, W, ancho], [W / 2, H - ancho / 2, W, ancho], [ancho / 2, H / 2, ancho, H], [W - ancho / 2, H / 2, ancho, H]]) {
+      const t = stripeTexture(a, b);
+      t.repeat.set(Math.max(w, d) / 64, 1);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), bas({ map: t, transparent: true, opacity: 0.85, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      if (d > w) m.rotation.z = Math.PI / 2;
+      m.scale.set(Math.max(w, d), ancho, 1);
+      m.position.set(x, 0.5, z);
+      add(m);
+    }
+  };
+  // torres de luz en las esquinas
+  const torresLuz = (alto, color) => {
+    const L = [], P = [], F = [];
+    for (const [x, z] of [[-110, -110], [W + 110, -110], [-110, H + 110], [W + 110, H + 110]]) {
+      usados.push([x, z, 90]);
+      L.push({ x, y: alto / 2, z, sx: 1, sy: alto, sz: 1, c: 0x3a3c44 });
+      const ry = Math.atan2(x - W / 2, z - H / 2);
+      P.push({ x, y: alto, z, ry, sx: 120, sy: 60, sz: 14, c: 0x2a2c33 });
+      F.push({ x: x - Math.sin(ry) * 8, y: alto, z: z - Math.cos(ry) * 8, ry, sx: 108, sy: 48, sz: 4, c: color });
+    }
+    add(inst(['cyl', 9, 13, 1, 8], L));
+    add(inst(['box', 1, 1, 1], P));
+    add(inst(['box', 1, 1, 1], F, true));
+  };
+  const decor = [];
+  const sembrar = (n, tipos, d0, d1, s0, s1) => {
+    for (let i = 0; i < n; i++) {
+      const p = afuera(d0, d1, 40 * s1);
+      if (!p) continue;
+      decor.push({ x: p[0], y: p[1], type: tipos[Math.floor(rnd() * tipos.length)], s: s0 + rnd() * (s1 - s0), r: rnd() * TAU, c: Math.floor(rnd() * 3) });
+    }
+  };
+
+  if (tk === 'fabrica') {
+    // un galpón / chatarrería: contenedores apilados, tambores, cubiertas, autos hechos pelota
+    franjaPeligro('#f2c230', '#1d1e22', 36);
+    paneles(150, 110, 34, 40, ['#f2c230', '#26282c']);
+    for (let i = 0; i < 26; i++) decal(['circ', 1, 18], 0x15161a, 0.28 + rnd() * 0.2, 80 + rnd() * (W - 160), 80 + rnd() * (H - 160), rnd() * TAU, 30 + rnd() * 60, 18 + rnd() * 40);
+    // las líneas de los boxes del galpón
+    for (let x = 300; x < W - 200; x += 300) { decal(['box', 6, 0.5, 160], 0xf2f2f2, 0.35, x, 60 + 80); decal(['box', 6, 0.5, 160], 0xf2f2f2, 0.35, x, H - 140); }
+    if (A.game === 'papa') {
+      // una diana pintada en el medio, chamuscada de tanto bombazo
+      decal(['ring', 230, 250, 64], 0xd93a3a, 0.5, W / 2, H / 2);
+      decal(['ring', 330, 342, 64], 0xf2c230, 0.45, W / 2, H / 2);
+      for (let i = 0; i < 9; i++) decal(['circ', 1, 14], 0x0d0d0f, 0.35, 150 + rnd() * (W - 300), 150 + rnd() * (H - 300), 0, 40 + rnd() * 70, 40 + rnd() * 70, 0.6);
+    }
+    torresLuz(260, 0xfff1c2);
+    const cont = [], acan = [], tamb = [], tapas = [], cub = [], autos = [];
+    const CC = [0xb5452f, 0x2f6db5, 0x3f8f4a, 0xe07a1f, 0x8a8f99];
+    for (let i = 0; i < 16; i++) {
+      const p = afuera(40, 420, 150); if (!p) continue;
+      const ry = rnd() < 0.5 ? 0 : Math.PI / 2, pisos = 1 + Math.floor(rnd() * 3), c = CC[Math.floor(rnd() * CC.length)];
+      for (let k = 0; k < pisos; k++) {
+        const cc = k ? CC[Math.floor(rnd() * CC.length)] : c, r2 = ry + (rnd() - 0.5) * 0.15;
+        cont.push({ x: p[0], y: 45 + k * 90, z: p[1], ry: r2, sx: 240, sy: 88, sz: 96, c: cc });
+        // las costillas de la chapa
+        for (let j = -5; j <= 5; j++) acan.push({ x: p[0] + Math.cos(r2) * j * 20, y: 45 + k * 90, z: p[1] - Math.sin(r2) * j * 20, ry: r2, sx: 6, sy: 84, sz: 100, c: new THREE.Color(cc).multiplyScalar(0.8).getHex() });
+      }
+    }
+    for (let i = 0; i < 14; i++) {
+      const p = afuera(30, 380, 70); if (!p) continue;
+      const n = 2 + Math.floor(rnd() * 4), c = [0xc0392b, 0x2f6db5, 0x3f8f4a, 0xd8a21f][Math.floor(rnd() * 4)];
+      for (let k = 0; k < n; k++) {
+        const x = p[0] + (rnd() - 0.5) * 80, z = p[1] + (rnd() - 0.5) * 80;
+        tamb.push({ x, y: 24, z, c }); tapas.push({ x, y: 48.5, z, c: 0x2a2c31 });
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const p = afuera(30, 380, 40); if (!p) continue;
+      const n = 2 + Math.floor(rnd() * 4);
+      for (let k = 0; k < n; k++) cub.push({ x: p[0] + (rnd() - 0.5) * 4, y: 6 + k * 12, z: p[1] + (rnd() - 0.5) * 4, c: 0x1c1c20 });
+    }
+    for (let i = 0; i < 10; i++) {
+      const p = afuera(50, 450, 70); if (!p) continue;
+      autos.push({ x: p[0], y: 16 + rnd() * 6, z: p[1], ry: rnd() * TAU, rz: (rnd() - 0.5) * 0.4, rx: (rnd() - 0.5) * 0.3, sx: 88, sy: 30, sz: 48, c: CC[Math.floor(rnd() * CC.length)] });
+    }
+    add(inst(['box', 1, 1, 1], cont)); add(inst(['box', 1, 1, 1], acan)); add(inst(['box', 1, 1, 1], autos));
+    add(inst(['cyl', 20, 20, 48, 12], tamb)); add(inst(['cyl', 20.5, 20.5, 2, 12], tapas));
+    add(inst(['cyl', 28, 28, 12, 14], cub));
+    sembrar(14, ['rock', 'bush'], 300, 900, 0.7, 1.2);
+  }
+
+  if (tk === 'cancha') {
+    // el estadio: pasto cortado a franjas, carteles de publicidad, tribunas llenas y torres de luz
+    const n = 14;
+    for (let i = 0; i < n; i += 2) decal(['box', W / n, 0.5, H], 0xffffff, 0.06, (i + 0.5) * (W / n), H / 2, 0, 1, 1, 0.3);
+    paneles(160, 140, 34, 40, ['#ffffff', '#2f6db5', '#d93a3a', '#f2c230'], [0, 1]);
+    torresLuz(340, 0xfff6d8);
+    const grada = [], gente = [], caras = [];
+    const T = window.Common.TEAMS, GC = [new THREE.Color(T[0].hex).getHex(), new THREE.Color(T[1].hex).getHex(), 0xf5f5f5, 0xf2c230, 0x22252b];
+    for (const lado of [0, 1]) {
+      for (let f = 0; f < 6; f++) {
+        const d = 48 + 30 + f * 46, z = lado ? H + d : -d, y = 14 + f * 26;
+        grada.push({ x: W / 2, y: y / 2, z, sx: W + 80, sy: y, sz: 46, c: f % 2 ? 0x8d929c : 0x9ca1ab });
+        for (let x = 30; x < W; x += 30) {
+          if (rnd() < 0.12) continue;
+          const xx = x + (rnd() - 0.5) * 8, mitad = xx < W / 2 ? 0 : 1;
+          const c = rnd() < 0.7 ? GC[mitad] : GC[2 + Math.floor(rnd() * 3)];
+          gente.push({ x: xx, y: y + 12, z: z + (lado ? 4 : -4), sx: 16, sy: 20, sz: 12, c });
+          caras.push({ x: xx, y: y + 27, z: z + (lado ? 4 : -4), c: [0xf1c7a0, 0xc8956a, 0x8d5a3b][Math.floor(rnd() * 3)] });
+        }
+      }
+      // el techo de la tribuna
+      grada.push({ x: W / 2, y: 260, z: lado ? H + 380 : -380, sx: W + 120, sy: 10, sz: 200, c: 0xd8dbe0 });
+    }
+    for (const lado of [0, 1]) for (let x = 0; x <= W; x += W / 6) grada.push({ x, y: 130, z: lado ? H + 470 : -470, sx: 14, sy: 260, sz: 14, c: 0x6a6e78 });
+    add(inst(['box', 1, 1, 1], grada)); add(inst(['box', 1, 1, 1], gente)); add(inst(['sph', 7, 6, 5], caras));
+    // detrás de los arcos: banderines y árboles
+    for (const x of [-140, W + 140]) for (let z = 80; z < H; z += 200) {
+      if (Math.abs(z - H / 2) < A.goal / 2 + 80) continue;
+      usados.push([x, z, 60]);
+    }
+    sembrar(24, ['tree', 'bush', 'tree'], 560, 1000, 0.8, 1.3);   // (más allá de las tribunas)
+    // bandera de cada equipo flameando en los costados (la animación la da el viento)
+    const banderas = [];
+    for (const [x, t] of [[-90, 0], [W + 90, 1]]) for (const z of [H / 2 - A.goal / 2 - 160, H / 2 + A.goal / 2 + 160]) {
+      banderas.push({ x, y: 80, z, sx: 1, sy: 160, sz: 1, c: 0xdddddd, poste: 1 });
+      banderas.push({ x, y: 145, z: z + 40, sx: 4, sy: 50, sz: 80, c: GC[t] });
+    }
+    add(inst(['box', 1, 1, 1], banderas.map((b) => (b.poste ? Object.assign({}, b, { sx: 6, sz: 6 }) : b))));
+  }
+
+  if (tk === 'lienzo') {
+    // un taller de pintura gigante: baldes, pinceles, lápices y manchas de todos los colores
+    const PAL = [0xff4d6d, 0x3fa7ff, 0xffd23f, 0x4fd16b, 0xb06bff, 0xff8a3d];
+    torresLuz(240, 0xffffff);
+    paneles(120, 90, 40, 40, PAL.map((c) => '#' + c.toString(16).padStart(6, '0')));
+    for (let i = 0; i < 40; i++) {
+      const p = afuera(0, 700, 30); if (!p) continue;
+      decal(['circ', 1, 14], PAL[Math.floor(rnd() * PAL.length)], 0.9, p[0], p[1], rnd() * TAU, 20 + rnd() * 70, 20 + rnd() * 50, -7);
+    }
+    const baldes = [], pintura = [], asas = [], lapiz = [], punta = [], mina = [];
+    for (let i = 0; i < 12; i++) {
+      const p = afuera(40, 500, 90); if (!p) continue;
+      const c = PAL[i % PAL.length], tumbado = rnd() < 0.3;
+      if (tumbado) {
+        const ry = rnd() * TAU;
+        baldes.push({ x: p[0], y: 50, z: p[1], rz: Math.PI / 2, ry, c: 0xe8e8ee });
+        // la pintura derramada
+        decal(['circ', 1, 20], c, 1, p[0] + Math.cos(ry) * 90, p[1] - Math.sin(ry) * 90, rnd() * TAU, 110, 70, -6.5);
+      } else {
+        baldes.push({ x: p[0], y: 45, z: p[1], c: 0xe8e8ee });
+        pintura.push({ x: p[0], y: 90.5, z: p[1], c });
+        asas.push({ x: p[0], y: 100, z: p[1], rx: Math.PI / 2, ry: rnd() * TAU, c: 0x8a8f99 });
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      const p = afuera(60, 500, 180); if (!p) continue;
+      const ry = rnd() * TAU, c = PAL[i % PAL.length];
+      lapiz.push({ x: p[0], y: 16, z: p[1], ry, rz: Math.PI / 2, sy: 300, c });
+      punta.push({ x: p[0] + Math.cos(ry) * 180, y: 16, z: p[1] - Math.sin(ry) * 180, ry, rz: -Math.PI / 2, c: 0xf0d2a0 });
+      mina.push({ x: p[0] + Math.cos(ry) * 205, y: 16, z: p[1] - Math.sin(ry) * 205, ry, rz: -Math.PI / 2, c });
+    }
+    add(inst(['cyl', 55, 45, 90, 16], baldes)); add(inst(['cyl', 52, 52, 1, 16], pintura, true));
+    add(inst(['ring', 40, 44, 20], asas, true, { side: THREE.DoubleSide }));
+    add(inst(['cyl', 16, 16, 1, 6], lapiz)); add(inst(['cyl', 0.1, 16, 60, 6], punta)); add(inst(['cyl', 0.1, 5, 12, 6], mina));
+  }
+
+  if (tk === 'castillo') {
+    // el castillo: foso con agua, torres en las esquinas con banderas, estandartes y alfombra al trono
+    const foso = new THREE.Mesh(new THREE.PlaneGeometry(W + 640, H + 640), bas({ color: 0x2c6a8f }));
+    foso.rotation.x = -Math.PI / 2; foso.position.set(W / 2, -6, H / 2); add(foso);
+    const orilla = new THREE.Mesh(new THREE.PlaneGeometry(W + 200, H + 200), lam({ color: 0x7d826d }));
+    orilla.rotation.x = -Math.PI / 2; orilla.position.set(W / 2, -5, H / 2); add(orilla);
+    const pasto = [];
+    for (const [x, z, w, d] of [[W / 2, -900, W + 4000, 1160], [W / 2, H + 900, W + 4000, 1160], [-900, H / 2, 1160, H + 4000], [W + 900, H / 2, 1160, H + 4000]]) pasto.push({ x, y: -4.5, z, sx: w, sy: 1, sz: d, c: 0x4f8a3e });
+    add(inst(['box', 1, 1, 1], pasto));
+    // el puente levadizo
+    add(inst(['box', 1, 1, 1], [{ x: W / 2, y: -3, z: H + 210, sx: 180, sy: 8, sz: 240, c: 0x7a5636 }, { x: W / 2, y: -3, z: -210, sx: 180, sy: 8, sz: 240, c: 0x7a5636 }]));
+    const torre = [], almena = [], techo = [], mastil = [], bandera = [];
+    for (const [x, z] of [[-150, -150], [W + 150, -150], [-150, H + 150], [W + 150, H + 150]]) {
+      torre.push({ x, y: 80, z, c: 0x9a8f7a });
+      for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU; almena.push({ x: x + Math.cos(a) * 78, y: 172, z: z + Math.sin(a) * 100, ry: -a, c: 0x9a8f7a }); }
+      techo.push({ x, y: 240, z, c: 0x5a4a6a });
+      mastil.push({ x, y: 330, z, sx: 4, sy: 70, sz: 4, c: 0x444444 });
+      bandera.push({ x: x + 30, y: 350, z, sx: 60, sy: 34, sz: 2, c: 0xc9a227 });
+    }
+    add(inst(['cyl', 88, 96, 160, 20], torre)); add(inst(['box', 28, 24, 28], almena));
+    add(inst(['cone', 104, 120, 20], techo, false, { side: THREE.DoubleSide }));
+    add(inst(['box', 1, 1, 1], mastil)); add(inst(['box', 1, 1, 1], bandera, true));
+    // estandartes violetas con una franja dorada, colgados de las paredes
+    paneles(240, 70, 70, 50, ['#5a4a6a']);
+    paneles(240, 70, 8, 22, ['#c9a227']);
+    // la alfombra roja hasta el trono del medio y las baldosas
+    for (const [x, z, w, d] of [[W / 4, H / 2, W / 2 - 180, 90], [W * 0.75, H / 2, W / 2 - 180, 90], [W / 2, H / 4, 90, H / 2 - 180], [W / 2, H * 0.75, 90, H / 2 - 180]]) {
+      decal(['box', w, 0.5, d], 0x9a2230, 0.55, x, z, 0, 1, 1, 0.5);
+      decal(['box', w + (w > d ? 0 : 14), 0.5, d + (w > d ? 14 : 0)], 0xc9a227, 0.35, x, z, 0, 1, 1, 0.45);
+    }
+    const lin = [];
+    for (let x = 100; x < W; x += 100) lin.push(x, 0.35, 0, x, 0.35, H);
+    for (let z = 100; z < H; z += 100) lin.push(0, 0.35, z, W, 0.35, z);
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3));
+    add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x6f7462, transparent: true, opacity: 0.6 })));
+    // el trono: el pilar del medio con techo en punta
+    for (const k of A.circles) add(inst(['cone', k.r + 14, 90, 20], [{ x: k.x, y: 125, z: k.y, c: 0x5a4a6a }], false, { side: THREE.DoubleSide }));
+    for (let i = 0; i < 30; i++) { const p = afuera(380, 1100, 50); if (p) decor.push({ x: p[0], y: p[1], type: rnd() < 0.7 ? 'pine' : 'tree', s: 0.9 + rnd() * 0.6, r: rnd() * TAU, c: Math.floor(rnd() * 3) }); }
+  }
+
+  if (tk === 'hardcore') {
+    // el cráter: roca negra alrededor, ríos de lava afuera, calaveras y columnas de humo
+    franjaPeligro('#f2c230', '#1d1517', 30);
+    paneles(200, 120, 20, 70, ['#e05a1f', '#1d1517']);
+    const rocas = [];
+    for (let i = 0; i < 70; i++) {
+      const p = afuera(20, 700, 70); if (!p) continue;
+      const s = 1.2 + rnd() * 3;
+      rocas.push({ x: p[0], y: 10 * s, z: p[1], ry: rnd() * TAU, rx: rnd(), sx: 30 * s, sy: 22 * s * (0.8 + rnd()), sz: 30 * s, c: [0x2b2023, 0x3a2a2a, 0x1e1618][Math.floor(rnd() * 3)] });
+    }
+    add(inst(['dod', 1], rocas));
+    // ríos de lava que bajan del cráter
+    const rios = [];
+    for (let k = 0; k < 10; k++) {
+      let p = afuera(10, 60, 10); if (!p) continue;
+      let [x, z] = p, a = Math.atan2(z - H / 2, x - W / 2);
+      for (let i = 0; i < 7; i++) {
+        const len = 70 + rnd() * 90, nx = x + Math.cos(a) * len, nz = z + Math.sin(a) * len;
+        rios.push({ x: (x + nx) / 2, y: -6.5, z: (z + nz) / 2, ry: -a, sx: len + 10, sy: 1, sz: 18 + rnd() * 16 - i * 2, c: i % 2 ? 0xff6a1a : 0xff8a2a });
+        x = nx; z = nz; a += (rnd() - 0.5) * 0.9;
+      }
+    }
+    add(inst(['box', 1, 1, 1], rios, true));
+    sembrar(18, ['skull', 'rock', 'skull'], 30, 500, 0.8, 1.4);
+  }
+
+  if (decor.length) buildDecor(decor, root);
+}
+
+// ---- alrededor del sumo: pilares de piedra con braseros y rocas en la lava
+function dressSumo(A, root) {
+  const rnd = rng(4242), cx = A.w / 2, cz = A.h / 2, R0 = A.round;
+  const pil = [], fuego = [], rocas = [], brillo = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + Math.PI / 8, r = R0 + 240;
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    pil.push({ x, y: 40, z, c: 0x5a4a3c });
+    fuego.push({ x, y: 128, z, c: 0xffa030 });
+    brillo.push({ x, y: -38.5, z, sx: 90, sz: 90, c: 0xff8a2a });
+  }
+  for (let i = 0; i < 46; i++) {
+    const a = rnd() * TAU, r = R0 + 380 + rnd() * 1400, s = 1 + rnd() * 3.5;
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    rocas.push({ x, y: -40 + 8 * s, z, ry: rnd() * TAU, sx: 30 * s, sy: 20 * s, sz: 30 * s, c: [0x2b2023, 0x3a2a2a, 0x1e1618][Math.floor(rnd() * 3)] });
+    brillo.push({ x, y: -38.5, z, sx: 50 * s, sz: 50 * s, c: 0xff6a1a });
+  }
+  root.add(inst(['cyl', 34, 42, 160, 10], pil));
+  root.add(inst(['cyl', 44, 30, 18, 10], pil.map((p) => Object.assign({}, p, { y: 118, c: 0x2a2224 }))));
+  root.add(inst(['sph', 22, 8, 6], fuego, true));
+  root.add(inst(['dod', 1], rocas));
+  root.add(inst(['circ', 1, 20], brillo, true, { transparent: true, opacity: 0.45, depthWrite: false }));
+}
+
+// ---- la caldera del volcán: grietas en el piso que brillan cada vez más
+// mientras corre la cuenta, y la capa de lava que sube cuando revienta.
+function lavaTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b8280a'; g.fillRect(0, 0, 256, 256);
+  let s = 7;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * 256, y = rnd() * 256, r = 10 + rnd() * 34;
+    // se dibuja también del otro lado, para que la textura se repita sin cortes
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+      gr.addColorStop(0, i % 3 ? 'rgba(255,150,30,0.9)' : 'rgba(255,235,120,0.95)');
+      gr.addColorStop(1, 'rgba(255,90,20,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x + ox, y + oy, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function buildCaldera(A, root) {
+  let s = 99;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  // grietas: tramos finitos que zigzaguean por el piso
+  const grietas = bas({ color: 0xff6a1a, transparent: true, opacity: 0.2, depthWrite: false });
+  for (let k = 0; k < 26; k++) {
+    let x = rnd() * A.w, y = rnd() * A.h, a = rnd() * Math.PI * 2;
+    const n = 3 + Math.floor(rnd() * 5);
+    for (let i = 0; i < n; i++) {
+      const len = 50 + rnd() * 90, nx = x + Math.cos(a) * len, ny = y + Math.sin(a) * len;
+      if (nx < 30 || ny < 30 || nx > A.w - 30 || ny > A.h - 30) break;   // que no se salga de la caldera
+      const m = mesh(['box', len, 1, 5 + rnd() * 6], grietas);
+      m.position.set((x + nx) / 2, 0.8, (y + ny) / 2); m.rotation.y = -a;
+      root.add(m);
+      x = nx; y = ny; a += (rnd() - 0.5) * 1.4;
+    }
+  }
+  // la lava: arranca escondida abajo del piso y sube cuando revienta
+  const tex = lavaTexture();
+  tex.repeat.set(A.w / 380, A.h / 380);
+  const lava = new THREE.Mesh(new THREE.PlaneGeometry(A.w, A.h), bas({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
+  lava.rotation.x = -Math.PI / 2;
+  lava.position.set(A.w / 2, -4, A.h / 2);
+  lava.visible = false;
+  root.add(lava);
+  gameRefs.lava = { mesh: lava, tex, grietas, k: 0, last: 0 };
 }
 
 // ---- la cancha: líneas blancas y los dos arcos con su red
@@ -1602,6 +1951,7 @@ function buildSumoScene(A, root) {
   plat.scale.set(A.round, 1, A.round);
   root.add(plat);
   gameRefs.plat = plat;
+  dressSumo(A, root);
   return root;
 }
 
@@ -1797,9 +2147,11 @@ function updateCar(g, c, time, isMe) {
   u.potato.visible = !!c.potato;
   if (c.potato) {
     u.potato.rotation.y = c.a;                  // no gira con el auto
-    const k = 1 + 0.15 * Math.sin(time * 14);
+    // late con cada tic-tac: se infla y la mecha se prende en rojo
+    const lat = c.potLatido || 0, k = 1 + 0.35 * lat;
     u.potato.scale.set(k, k, k);
-    u.potatoFire.visible = Math.floor(time * 12) % 2 === 0;
+    u.potatoFire.material.color.setHex(lat > 0.3 ? 0xff3020 : 0xffb03a);
+    u.potatoFire.scale.setScalar(1 + lat);
   }
   if (isMe) {
     const k = 1 + Math.sin(time * 5) * 0.05;
@@ -1947,37 +2299,38 @@ function makeCrown(s) {
   }
   return g;
 }
-// El pino de bolos: blanco con dos franjas rojas
-function makePin() {
+let crownObj = null;
+
+let REF_TUBO = null;
+// Un refugio: una plataforma de piedra que sube del piso del volcán, con un
+// borde de color (verde, y rojo en los últimos segundos) y un anillo blanco
+// que se cierra con el tiempo. Cuando sube la lava se levanta una baranda.
+function makeRefugio() {
   const g = new THREE.Group();
-  const blanco = lam({ color: 0xf8f6f0 }), rojo = bas({ color: 0xd83030 });
-  const cuerpo = mesh(['cyl', 7, 12, 30, 10], blanco); cuerpo.position.y = 15;
-  const cuello = mesh(['cyl', 5, 7, 10, 10], blanco); cuello.position.y = 34;
-  const cabeza = mesh(['sph', 7, 10, 8], blanco); cabeza.position.y = 42;
-  const f1 = mesh(['cyl', 5.5, 5.5, 3, 10], rojo); f1.position.y = 33;
-  const f2 = mesh(['cyl', 6, 6, 2, 10], rojo); f2.position.y = 30;
-  const p = new THREE.Group();
-  p.add(cuerpo, cuello, cabeza, f1, f2);
-  g.add(p);
-  g.userData = { p };
+  const piedra = mesh(['circ', 1, 48], lam({ color: 0x6a5a50 }));
+  piedra.position.y = 3.6;
+  const labio = mesh(['ring', 0.96, 1.05, 64], lam({ color: 0x2e2622 }));
+  labio.position.y = 3.7;
+  const disco = mesh(['circ', 1, 48], bas({ color: 0x5dff9a, transparent: true, opacity: 0.18, depthWrite: false }));
+  disco.position.y = 3.9;
+  const borde = mesh(['ring', 0.9, 0.97, 64], bas({ color: 0x5dff9a, transparent: true, opacity: 0.95, depthWrite: false }));
+  borde.position.y = 4.1;
+  // el anillo de adentro se va cerrando con el tiempo que queda
+  const reloj = mesh(['ring', 0.8, 0.86, 64], bas({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
+  reloj.position.y = 4.2;
+  const tubo = REF_TUBO || (REF_TUBO = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true));
+  // la baranda: una pared que brilla alrededor, sólo mientras hay lava
+  const baranda = new THREE.Mesh(tubo, bas({ color: 0xffb030, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
+  baranda.position.y = 13; baranda.scale.y = 18;
+  const tope = mesh(['ring', 0.93, 1.04, 64], bas({ color: 0xfff0b0, side: THREE.DoubleSide }));
+  tope.position.y = 22;
+  const luz = new THREE.Mesh(tubo, bas({ color: 0x5dff9a, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
+  luz.position.y = 90; luz.scale.y = 180;
+  g.add(piedra, labio, disco, borde, reloj, baranda, tope, luz);
+  g.userData = { piedra, disco, borde, reloj, baranda, tope, luz };
   return g;
 }
-// La zona del rey de la colina: un disco dorado con borde que late
-function makeZone2() {
-  const g = new THREE.Group();
-  const disco = mesh(['circ', 1, 48], bas({ color: 0xffd23f, transparent: true, opacity: 0.22, depthWrite: false }));
-  disco.position.y = 1.4;
-  const borde = mesh(['ring', 0.95, 1, 64], bas({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false }));
-  borde.position.y = 1.8;
-  const bandera = new THREE.Group();
-  const palo = mesh(['cyl', 2.5, 2.5, 90, 6], lam({ color: 0xdddddd })); palo.position.y = 45;
-  const tela = mesh(['box', 34, 22, 2], bas({ color: 0xffd23f })); tela.position.set(17, 78, 0);
-  bandera.add(palo, tela);
-  g.add(disco, borde, bandera);
-  g.userData = { disco, borde, bandera };
-  return g;
-}
-let zoneObj = null, crownObj = null;
+const tmpRef = new THREE.Color(), REF_OK = new THREE.Color(0x5dff9a), REF_MAL = new THREE.Color(0xff3a3a);
 
 // La pelota gigante del fútbol: blanca con parches, rueda con su sombra
 let ballObj = null;
@@ -2000,16 +2353,18 @@ function makeBall() {
   g.userData = { bola, px: 0, pz: 0 };
   return g;
 }
-function makeCoin() {
+// El aviso de un chorro de vapor del sumo: un círculo rojo que late, con un
+// disco naranja que crece desde el medio hasta que sale el chorro
+function makeGeiser() {
   const g = new THREE.Group();
-  // acostada (desde arriba se ve redonda) y un poco inclinada para que brille
-  const m = mesh(['cyl', 17, 17, 5, 20], lam({ color: 0xffd23f }));
-  m.rotation.x = 0.55;
-  m.position.y = 24;
-  const glow = mesh(['circ', 22, 18], bas({ color: 0xffd23f, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
-  glow.position.y = 1;
-  g.add(m, glow);
-  g.userData = { m };
+  const fondo = mesh(['circ', 1, 40], bas({ color: 0xff3a1a, transparent: true, opacity: 0.18, depthWrite: false }));
+  fondo.position.y = 2.2;
+  const lleno = mesh(['circ', 1, 40], bas({ color: 0xffa040, transparent: true, opacity: 0.45, depthWrite: false }));
+  lleno.position.y = 2.4;
+  const borde = mesh(['ring', 0.92, 1, 48], bas({ color: 0xff3a1a, transparent: true, opacity: 0.9, depthWrite: false }));
+  borde.position.y = 2.6;
+  g.add(fondo, lleno, borde);
+  g.userData = { lleno, borde };
   return g;
 }
 
@@ -2242,12 +2597,11 @@ const R3D = {
     pools.barrier = Pool(makeBarrier);
     pools.smoke = Pool(makeSmoke);
     pools.bomb = Pool(makeBomb);
-    pools.coin = Pool(makeCoin);
+    pools.geiser = Pool(makeGeiser);
     ballObj = makeBall();
     ballObj.visible = false;
     dyn.add(ballObj);
-    pools.pin = Pool(makePin);
-    zoneObj = makeZone2(); zoneObj.visible = false; dyn.add(zoneObj);
+    pools.refugio = Pool(makeRefugio);
     crownObj = makeCrown(1.6); crownObj.visible = false; dyn.add(crownObj);
     pFire = makePoints(THREE.AdditiveBlending);
     pSmoke = makePoints(THREE.NormalBlending);
@@ -2385,15 +2739,14 @@ const R3D = {
       if (trackRefs.movers.length) updateMovers(W.phase === 'intro' ? 0 : W.rt || 0, time);
       // ---- minijuegos
       const gs = S.gs;
-      for (const m of (gs && gs.co) || []) {
-        const o = pools.coin.get();
-        o.position.set(m[1], 0, m[2]);
-        const grande = m[3] > 1;
-        o.scale.setScalar(grande ? 1.45 : 1);
-        o.userData.m.material.color.set(grande ? 0xfff3a0 : 0xffd23f);
-        o.userData.m.rotation.y = time * 3 + m[0];
-        o.userData.m.position.y = 24 + Math.sin(time * 4 + m[0]) * 4;
-        o.visible = !m[4] || Math.floor(time * 12) % 2 === 0;    // las que se cayeron titilan
+      // sumo: los chorros de vapor que avisan (el disco de adentro crece hasta llenar el círculo)
+      for (const [gx, gy, gr, falta] of (gs && gs.gy) || []) {
+        const o = pools.geiser.get(), u = o.userData;
+        o.position.set(gx, 0, gy);
+        o.scale.set(gr, 1, gr);
+        const k = 1 - falta;
+        u.lleno.scale.set(Math.max(0.02, k), 1, Math.max(0.02, k));
+        u.borde.material.opacity = 0.55 + 0.45 * Math.sin(time * (10 + 14 * k));
       }
       ballObj.visible = !!S.ball;
       if (S.ball) {
@@ -2405,23 +2758,48 @@ const R3D = {
         ballObj.position.set(S.ball.x, 0, S.ball.y);
       }
       if (gameRefs.plat && gs && gs.r) gameRefs.plat.scale.set(gs.r, 1, gs.r);
-      // rey de la colina
-      zoneObj.visible = !!(gs && gs.z);
-      if (gs && gs.z) {
-        const [zx, zy, zr, falta] = gs.z, u = zoneObj.userData;
-        zoneObj.position.set(zx, 0, zy);
-        u.disco.scale.set(zr, 1, zr); u.borde.scale.set(zr, 1, zr);
-        // cuando está por mudarse, titila
-        u.borde.material.opacity = falta <= 3 ? 0.4 + 0.5 * Math.sin(time * 14) : 0.9;
-        u.bandera.rotation.y = time * 0.8;
+      // refugios: el color va de verde a rojo y el anillo blanco se cierra
+      if (gs && gs.rf) {
+        const [est, dec, T, , , hayLava] = gs.rf, frac = est === 1 && T ? clamp(dec / 10 / T, 0, 1) : 0;
+        // la plataforma sube del piso en medio segundo
+        const sube = est === 1 && T ? clamp((T - dec / 10) / 0.5, 0, 1) : 1;
+        for (const [zx, zy, zr0] of gs.rf[4]) {
+          const o = pools.refugio.get(), u = o.userData, zr = zr0 * (0.3 + 0.7 * sube);
+          o.position.set(zx, 0, zy);
+          o.scale.set(zr, 1, zr);
+          u.luz.scale.y = 180; u.baranda.scale.y = 18;
+          // con lava no hay baranda: el borde brilla al rojo, porque se está desarmando
+          const conLava = est === 2 && hayLava;
+          u.baranda.visible = conLava && dec > 40; u.tope.visible = conLava;
+          if (u.baranda.visible) u.baranda.material.opacity = 0.32 + 0.12 * Math.sin(time * 6);
+          if (conLava) u.tope.material.color.setHex(Math.sin(time * 14) > 0 ? 0xff5a1a : 0xffb030);
+          u.luz.visible = est === 1;
+          // verde mientras hay tiempo; en los últimos 3 segundos se pone rojo y late
+          const urge = est === 1 && dec <= 30;
+          tmpRef.copy(urge ? REF_MAL : REF_OK);
+          u.disco.material.color.copy(tmpRef); u.borde.material.color.copy(tmpRef); u.luz.material.color.copy(tmpRef);
+          u.borde.material.opacity = urge ? 0.55 + 0.45 * Math.sin(time * 18) : 0.95;
+          u.disco.material.opacity = est === 2 ? 0.25 : 0.16 + (urge ? 0.1 * Math.sin(time * 18) : 0);
+          u.luz.material.opacity = est === 2 ? 0.05 : 0.1 + 0.05 * Math.sin(time * 4);
+          u.reloj.visible = est === 1;
+          const rr = Math.max(0.02, frac);                         // (relativo: el grupo ya tiene el radio)
+          u.reloj.scale.set(rr, 1, rr);
+        }
       }
-      // pinos de bolos (los voltados quedan acostados un ratito)
-      for (const p of (gs && gs.pn) || []) {
-        const o = pools.pin.get();
-        o.position.set(p[1], 0, p[2]);
-        o.userData.p.rotation.z = p[3] ? Math.PI / 2 : 0;
-        o.userData.p.rotation.y = p[0];
-        o.userData.p.position.y = p[3] ? 8 : 0;
+      // la caldera: las grietas brillan más a medida que se acaba la cuenta,
+      // y cuando revienta la lava sube rápido (y baja enseguida al terminar)
+      if (gameRefs.lava) {
+        const L = gameRefs.lava, rf = gs && gs.rf;
+        const dtl = L.last ? clamp(time - L.last, 0, 0.1) : 0; L.last = time;
+        const hay = rf && rf[0] === 2 && rf[5] ? 1 : 0;
+        L.k += (hay - L.k) * Math.min(1, dtl * (hay ? 6 : 3.5));
+        L.mesh.visible = L.k > 0.01;
+        L.mesh.material.opacity = Math.min(1, L.k * 1.2);
+        L.mesh.position.y = -4 + 7 * L.k;                 // (las plataformas quedan apenas más arriba)
+        L.tex.offset.set(time * 0.02, time * 0.013);
+        const apuro = rf && rf[0] === 1 && rf[2] ? 1 - rf[1] / 10 / rf[2] : 0;
+        // (abajo de la lava no se ven)
+        L.grietas.opacity = (0.15 + 0.8 * apuro * apuro) * (0.85 + 0.15 * Math.sin(time * (6 + 10 * apuro))) * (1 - L.k);
       }
       // la corona tirada en el piso
       crownObj.visible = !!(gs && gs.cr);

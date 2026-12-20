@@ -51,10 +51,143 @@ const SFX = (() => {
     s.start(t); s.stop(t + dur + 0.02);
   }
 
+  // ------------------------------------------------------------------ música
+  // Temas propios, generados en el momento: un secuenciador de 16 pasos por
+  // compás con bajo, arpegio, melodía y batería. Cada tema tiene su ánimo:
+  // tranquilo en el menú, a fondo en las carreras, juguetón en los minijuegos.
+  const MUSIC_VOL = 1.5;           // volumen general de la música (los efectos van aparte)
+  const mf = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  const MAY = [0, 4, 7], MEN = [0, 3, 7];
+  const _ = null;
+  const SONGS = {
+    menu: {
+      bpm: 92, vol: 0.85,
+      prog: [[57, MEN], [53, MAY], [48, MAY], [55, MAY]],
+      bass: { steps: [0, 6, 8], type: 'triangle', oct: -12, len: 0.5, vol: 0.32 },
+      arp: { every: 2, type: 'triangle', oct: 12, len: 0.35, vol: 0.07, order: [0, 1, 2, 1, 3, 2, 1, 2] },
+      kick: [0, 8], kv: 0.35, snare: [], hat: [4, 12], hv: 0.04,
+      lead: null,
+    },
+    race: {
+      bpm: 148, vol: 0.8,
+      prog: [[52, MEN], [48, MAY], [55, MAY], [50, MAY]],
+      bass: { steps: [0, 2, 4, 6, 8, 10, 12, 14], type: 'sawtooth', oct: -12, len: 0.12, vol: 0.2, cutoff: 700, octUp: [2, 6, 10, 14] },
+      arp: { every: 1, type: 'square', oct: 12, len: 0.07, vol: 0.035, order: [0, 1, 2, 3] },
+      kick: [0, 4, 8, 12], kv: 0.55, snare: [4, 12], sv: 0.28, hat: [2, 6, 10, 14], hv: 0.07,
+      lead: {
+        type: 'square', oct: 12, vol: 0.06, len: 0.16,
+        frases: [
+          [0, _, 2, _, 4, _, 3, 2, _, 1, _, 2, 0, _, _, _],
+          [4, _, 3, _, 2, _, 3, _, 5, _, 4, 3, 2, _, 1, _],
+        ],
+      },
+    },
+    mini: {
+      bpm: 128, vol: 0.8,
+      prog: [[48, MAY], [57, MEN], [53, MAY], [55, MAY]],
+      bass: { steps: [0, 3, 6, 8, 11, 14], type: 'triangle', oct: -12, len: 0.18, vol: 0.32 },
+      arp: { every: 2, type: 'triangle', oct: 24, len: 0.12, vol: 0.06, order: [0, 2, 1, 2] },
+      kick: [0, 8], kv: 0.45, snare: [4, 12], sv: 0.2, hat: [2, 6, 10, 14], hv: 0.05,
+      lead: {
+        type: 'triangle', oct: 12, vol: 0.08, len: 0.2,
+        frases: [
+          [2, _, _, 1, 0, _, 1, _, 2, _, 4, _, 3, _, _, _],
+          [0, _, 1, _, 2, _, _, 4, 3, _, 2, _, 1, _, _, _],
+        ],
+      },
+    },
+  };
+  let mus = null, musicOn = true, mood = null, cur = null, step = 0, bar = 0, tNext = 0, timer = null;
+  try { musicOn = localStorage.getItem('as_music') !== '0'; } catch {}
+
+  function mNote(t, m, dur, type, vol, cutoff) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(mf(m), t);
+    let n = o;
+    if (cutoff) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff; o.connect(f); n = f; }
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(g).connect(mus);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function mNoise(t, dur, vol, type, freq) {
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(mus);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
+  }
+  function mKick(t, v) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g).connect(mus); o.start(t); o.stop(t + 0.22);
+  }
+  // las notas del acorde, subiendo de octava: 0,1,2 = el acorde; 3,4,5 = una octava más arriba
+  const nota = (raiz, tipo, i) => raiz + tipo[i % 3] + 12 * Math.floor(i / 3);
+  function playStep(S, st, br, t) {
+    const [raiz, tipo] = S.prog[br % S.prog.length], spb = 60 / S.bpm / 4;
+    const B = S.bass;
+    if (B.steps.includes(st)) mNote(t, raiz + B.oct + (B.octUp && B.octUp.includes(st) ? 12 : 0), B.len / (S.bpm / 120), B.type, B.vol, B.cutoff);
+    const A = S.arp;
+    if (st % A.every === 0) {
+      const k = A.order[(st / A.every) % A.order.length];
+      mNote(t, nota(raiz, tipo, k) + A.oct, A.len, A.type, A.vol);
+    }
+    // la melodía entra a partir del segundo vuelta y alterna frases
+    const L = S.lead;
+    if (L && br >= 4) {
+      const fr = L.frases[Math.floor(br / 4) % L.frases.length], k = fr[st];
+      if (k != null) mNote(t, nota(raiz, tipo, k) + L.oct, L.len, L.type, L.vol);
+    }
+    if (S.kick.includes(st)) mKick(t, S.kv);
+    if (S.snare.includes(st)) { mNoise(t, 0.13, S.sv, 'bandpass', 1900); mNote(t, 50, 0.06, 'triangle', S.sv * 0.5); }
+    if (S.hat.includes(st)) mNoise(t, 0.035, S.hv, 'highpass', 7500);
+    // un redoble cada 8 compases, para que se note la vuelta
+    if (S.snare.length && br % 8 === 7 && st >= 12) mNoise(t + spb / 2, 0.08, S.sv * 0.7, 'bandpass', 2200);
+  }
+  function sched() {
+    if (!ac || !mus) return;
+    const want = musicOn && !muted ? mood : null;
+    mus.gain.setTargetAtTime(want ? (SONGS[want] || {}).vol * MUSIC_VOL || 0 : 0, ac.currentTime, 0.3);
+    if (!cur) {
+      if (!want) return;
+      cur = want; step = 0; bar = 0; tNext = ac.currentTime + 0.1;
+    }
+    if (tNext < ac.currentTime - 0.25) tNext = ac.currentTime + 0.05;   // (volvió de una pestaña dormida)
+    while (tNext < ac.currentTime + 0.15) {
+      const S = SONGS[cur];
+      playStep(S, step, bar, tNext);
+      tNext += 60 / S.bpm / 4;
+      if (++step === 16) {
+        step = 0; bar++;
+        // los cambios de tema esperan a que termine el compás
+        if (want !== cur) { cur = want; bar = 0; if (!cur) return; }
+      }
+    }
+  }
+  function musicSetup() {
+    if (mus || !ac) return;
+    // la música va por su propio canal, con un compresor que la empareja y la
+    // levanta sin que salte cuando coinciden el bombo y el bajo
+    mus = ac.createGain(); mus.gain.value = 0;
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 10; comp.ratio.value = 4;
+    comp.attack.value = 0.005; comp.release.value = 0.2;
+    const salida = ac.createGain(); salida.gain.value = 1.6;
+    mus.connect(comp).connect(salida).connect(ac.destination);
+    timer = setInterval(sched, 25);
+  }
+
   return {
-    ensure,
+    ensure() { ensure(); musicSetup(); },
     toggle() { muted = !muted; return !muted; },
     get muted() { return muted; },
+    // el tema que tiene que sonar: 'menu', 'race', 'mini' o null (silencio)
+    music(m) { mood = SONGS[m] ? m : null; },
+    toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('as_music', musicOn ? '1' : '0'); } catch {} return musicOn; },
+    get musicOn() { return musicOn; },
     count(n) { if (ok()) tone(n > 0 ? 520 : 1040, n > 0 ? 0.18 : 0.45, 'square', 0.18); },
     pickup() { if (ok('pick', 0.05)) { tone(700, 0.07, 'square', 0.1); tone(1050, 0.1, 'square', 0.1, 0, 0.06); } },
     boom() { if (ok('boom', 0.06)) { noise(0.7, 0.7, 900, 0.8, 60); tone(90, 0.5, 'sine', 0.5, 30); } },
@@ -73,8 +206,6 @@ const SFX = (() => {
     antiMud() { if (ok('amud', 0.15)) { noise(0.4, 0.55, 520, 1.4, 90); tone(120, 0.3, 'sine', 0.2, 50); } },
     goal() { if (ok('goal', 0.5)) { [0, 0.12, 0.24].forEach((d, i) => tone(520 + i * 130, 0.3, 'square', 0.14, 0, d)); noise(1.2, 0.25, 2400, 0.6, 600, 0.1); } },
     kick() { if (ok('kick', 0.08)) { tone(160, 0.12, 'sine', 0.3, 60); noise(0.08, 0.3, 1800, 1); } },
-    coin() { if (ok('coin', 0.04)) { tone(990, 0.07, 'square', 0.1); tone(1320, 0.14, 'square', 0.1, 0, 0.06); } },
-    coinDrop() { if (ok('cdrop', 0.15)) [0, 0.05, 0.1].forEach((d) => tone(1100 - d * 2000, 0.06, 'square', 0.07, 0, d)); },
     hop() { if (ok('hop', 0.12)) tone(220, 0.14, 'sine', 0.12, 420); },
     swap() { if (ok('swap', 0.2)) { tone(300, 0.25, 'sine', 0.18, 1200); tone(1200, 0.25, 'sine', 0.14, 300, 0.12); } },
     chain() { if (ok('chain', 0.2)) [0, 0.05, 0.1, 0.15].forEach((d) => noise(0.05, 0.3, 3500, 3, 0, d)); },
@@ -82,8 +213,15 @@ const SFX = (() => {
     bumper() { if (ok('bump2', 0.2)) tone(200, 0.3, 'sine', 0.2, 800); },
     boing() { if (ok('boing', 0.1)) { tone(180, 0.25, 'sine', 0.25, 520); tone(520, 0.2, 'triangle', 0.1, 180, 0.08); } },
     trainHit() { if (ok('trh', 0.3)) { tone(90, 0.6, 'sawtooth', 0.25, 40); noise(0.6, 0.5, 700, 0.8, 100); } },
-    pin() { if (ok('pin', 0.05)) { noise(0.12, 0.3, 2600, 2.5); tone(700 + Math.random() * 300, 0.08, 'triangle', 0.1, 400); } },
     crown() { if (ok('crown', 0.2)) [0, 0.08, 0.16].forEach((d, i) => tone(660 + i * 220, 0.12, 'triangle', 0.12, 0, d)); },
+    tick() { if (ok('tick', 0.3)) tone(1000, 0.09, 'square', 0.14); },
+    // el tic-tac de la bomba de la papa caliente: k va de 0 (recién) a 1 (por explotar)
+    bombTick(k, alt) {
+      if (!ok('btick', 0.05)) return;
+      const f = (alt ? 760 : 1000) + 700 * k;
+      tone(f, 0.05, 'square', 0.1 + 0.08 * k);
+      noise(0.03, 0.12 + 0.1 * k, 4000, 3);
+    },
     zone() { if (ok('zone', 0.5)) { tone(330, 0.3, 'sine', 0.15, 660); tone(495, 0.3, 'sine', 0.1, 990, 0.1); } },
     potato() { if (ok('pot', 0.15)) { tone(240, 0.1, 'square', 0.16); tone(180, 0.18, 'square', 0.16, 0, 0.1); } },
     antiFog() { if (ok('afog', 0.15)) { noise(1.2, 0.3, 400, 0.6, 200); tone(180, 0.9, 'sine', 0.1, 140); } },

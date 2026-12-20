@@ -135,17 +135,9 @@
       ground: '#e9e4d8', dots: ['#f1ece0', '#e1dccf', '#ece7db'], runoff: '#e9e4d8',
       wallA: '#2a2a30', wallB: '#f5f5f5', road: '#e9e4d8', grip: 1,
     },
-    bolera: {
-      ground: '#c9a26a', dots: ['#d1ab74', '#c09862', '#d6b47e'], runoff: '#c9a26a',
-      wallA: '#e03a3a', wallB: '#f5f5f5', road: '#c9a26a', grip: 1,
-    },
     castillo: {
       ground: '#8a8f7a', dots: ['#949984', '#80856f', '#9ca18b'], runoff: '#8a8f7a',
       wallA: '#c9a227', wallB: '#5a4a6a', road: '#8a8f7a', grip: 1,
-    },
-    boveda: {
-      ground: '#3a3348', dots: ['#433b52', '#332d40', '#4a4159'], runoff: '#3a3348',
-      wallA: '#e8b830', wallB: '#2a2436', road: '#3a3348', grip: 1,
     },
   };
 
@@ -330,14 +322,15 @@
       circles: [], rects: [],
     },
     {
-      // sumo: una plataforma redonda sin paredes que se va achicando
-      name: 'Plataforma del Volcán', theme: 'sumo', game: 'sumo', w: 2400, h: 2400, round: 950,
+      // sumo: una plataforma redonda sin paredes que se va desmoronando
+      name: 'Plataforma del Volcán', theme: 'sumo', game: 'sumo', w: 2400, h: 2400, round: 880,
       circles: [], rects: [],
     },
     {
-      name: 'Patio de la Bomba', theme: 'fabrica', game: 'papa', w: 2400, h: 1600,
-      circles: [[700, 520, 80], [1700, 520, 80], [700, 1080, 80], [1700, 1080, 80]],
-      rects: [[1150, 740, 100, 120]],
+      // chico, para que la bomba pase de mano seguido (y la cámara lo ve entero)
+      name: 'Patio de la Bomba', theme: 'fabrica', game: 'papa', w: 1900, h: 1250,
+      circles: [[560, 420, 65], [1340, 420, 65], [560, 830, 65], [1340, 830, 65]],
+      rects: [[900, 575, 100, 100]],
     },
     {
       name: 'El Lienzo', theme: 'lienzo', game: 'pintura', w: 2400, h: 1500,
@@ -345,23 +338,17 @@
       rects: [],
     },
     {
-      name: 'La Colina', theme: 'valle', game: 'zona', w: 2600, h: 1700,
-      circles: [[650, 450, 70], [1950, 450, 70], [650, 1250, 70], [1950, 1250, 70]],
-      rects: [[1240, 160, 120, 60], [1240, 1480, 120, 60]],
+      // chico: el que tiene la corona no puede escaparse tan fácil
+      name: 'El Castillo', theme: 'castillo', game: 'corona', w: 2000, h: 1300,
+      circles: [[1000, 650, 90]],
+      rects: [[380, 290, 60, 230], [1560, 290, 60, 230], [380, 780, 60, 230], [1560, 780, 60, 230]],
     },
     {
-      name: 'La Bolera', theme: 'bolera', game: 'bolos', w: 2600, h: 1600,
-      circles: [], rects: [],
-    },
-    {
-      name: 'El Castillo', theme: 'castillo', game: 'corona', w: 2600, h: 1700,
-      circles: [[1300, 850, 110]],
-      rects: [[500, 380, 70, 300], [2030, 380, 70, 300], [500, 1020, 70, 300], [2030, 1020, 70, 300]],
-    },
-    {
-      name: 'La Bóveda', theme: 'boveda', game: 'monedas', w: 2600, h: 1700,
-      circles: [[1300, 850, 120]],
-      rects: [[500, 400, 260, 60], [1840, 400, 260, 60], [500, 1240, 260, 60], [1840, 1240, 260, 60]],
+      // refugios: el fondo de un volcán. Cuando revienta, la lava tapa todo
+      // menos las plataformas de piedra. Chica, para que se vea entera.
+      name: 'La Caldera', theme: 'hardcore', game: 'refugio', w: 2000, h: 1300,
+      circles: [[1000, 650, 70], [560, 400, 45], [1440, 400, 45], [560, 900, 45], [1440, 900, 45]],
+      rects: [],
     },
   ];
 

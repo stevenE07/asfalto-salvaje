@@ -54,14 +54,12 @@ primero que llega al objetivo.
 | Juego | Cómo se juega | Puntos |
 | --- | --- | --- |
 | ⚽ Fútbol | Dos equipos (naranja y celeste) y una pelota gigante. 75 segundos. La cámara muestra la cancha entera. | El equipo ganador 2 cada uno, empate 1, y el goleador 1 más |
-| 🥋 Sumo | Empujá a los demás afuera de una plataforma redonda sobre lava, que se va achicando. Salen turbo, onda y escudo. | El último en pie, como en la carrera |
-| 🧨 Papa Caliente | Uno tiene la bomba y se la pasa chocando a otro. Cuando explota, el que la tiene queda afuera. Con la bomba se anda un poco más rápido. | El último en pie |
+| 🥋 Sumo | Empujá a los demás afuera de una plataforma redonda que flota sobre un volcán. Se empieza a desmoronar a los 3 segundos, los choques empujan más fuerte, y por las grietas salen chorros de vapor que tiran para afuera a los que estén encima: avisan antes con un círculo rojo que se va llenando, y cada vez salen más seguido. La cámara muestra la plataforma entera y se acerca a medida que se achica. Salen turbo, onda y escudo (el escudo también aguanta un chorro). | El último en pie, como en la carrera |
+| 🧨 Papa Caliente | Uno tiene la bomba y se la pasa chocando a otro. Cuando explota, el que la tiene queda afuera. Con la bomba se anda un poco más rápido. La bomba hace tic-tac, cada vez más rápido y más agudo, y late con cada tic hasta que explota. El patio es chico y se ve entero. | El último en pie |
 | 🎨 Pintura | Cada auto pinta el piso con su color. 60 segundos. Una barra arriba muestra cuánto pintó cada uno. | Por cantidad de baldosas |
-| 🪙 Monedas | Juntá monedas (las grandes valen 3). Si te pega un misil, una mina o una onda se te cae la mitad, y en un choque fuerte se le cae una al más lento. 60 segundos. | Por cantidad de monedas |
+| 👑 La Corona | Sumás un punto por segundo mientras tenés la corona. Chocá al que la tiene para robársela; si le pega un misil, se le cae. Con la corona se anda un poco más lento. 60 segundos. El castillo es chico (cuesta escaparse) y se ve entero. | Por segundos con la corona |
+| 🛟 Refugios | Pasa en La Caldera, el fondo de un volcán (un mapa chico que se ve casi entero). Cada tanda suben de 1 a 3 plataformas de piedra, lejos de donde están los autos, y arranca una cuenta; mientras corre, las grietas del piso brillan y humean cada vez más y en los últimos 3 segundos tiembla todo. Cuando llega a cero revienta el volcán: la lava tapa el piso, el que no está arriba de una plataforma se derrite, y los que llegaron tienen que aguantar arriba 5 segundos: el primer segundo una baranda los sostiene para acomodarse, y después la plataforma se va desarmando por los bordes (se achica hasta el 72%), los choques empujan más fuerte y el que se cae o lo tiran se derrite. Como los autos aceleran solos, con lava frenar te clava en el lugar; algunos bots van a tirar al que comparte la plataforma con ellos. Después la lava baja y empieza otra tanda. La cuenta arranca en 8 segundos y baja 0,7 por tanda hasta 2,4, y las plataformas también se achican. Se vale empujar para sacar a otro. Si no llega nadie, el volcán solo amaga. | El último en pie |
 
-| ⛰️ Rey de la Colina | Quedate adentro de una zona que se muda cada 12 segundos. Solo suma el doble que compartida. 60 segundos. | Por segundos en la zona |
-| 🎳 Bolos | Tres juegos de 10 pinos. Cada pino que voltees (aunque sea con otro pino) es un punto; cuando cae un juego entero aparece otro. 60 segundos. | Por pinos |
-| 👑 La Corona | Sumás un punto por segundo mientras tenés la corona. Chocá al que la tiene para robársela; si le pega un misil, se le cae. Con la corona se anda un poco más lento. 60 segundos. | Por segundos con la corona |
 ## Obstáculos de la calle
 
 Las pistas no son sólo asfalto con curvas: cada obstáculo es parte del lugar y está ahí por algo.
@@ -219,4 +217,4 @@ y confirmá. Render instala las dependencias, arranca `node server.js` y expone 
 - `public/index.html`, `public/app.js` — cliente: inicio, lobby, interpolación, HUD 2D y controles.
 - `public/render3d.js` — render 3D con Three.js: pistas, arenas, autos, power-ups y efectos.
   El servidor sirve Three.js desde `node_modules` en `/vendor/three`, así que hace falta `npm install`.
-- `public/sfx.js` — efectos de sonido sintetizados, uno propio por cada power-up y anti-poder.
+- `public/sfx.js` — efectos de sonido sintetizados, uno propio por cada power-up y anti-poder, y la música: tres temas propios generados en el momento (tranquilo en el menú, a fondo en carreras y batallas, juguetón en los minijuegos) con bajo, arpegio, melodía y batería. Se apaga aparte de los efectos con el botón 🎵.
