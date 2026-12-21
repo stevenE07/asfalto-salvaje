@@ -254,6 +254,10 @@
             <div id="targets" class="chips"></div>
           </div>
           <div>
+            <h3>Pistas</h3>
+            <div id="sizes" class="chips"></div>
+          </div>
+          <div>
             <h3>Velocidad de los autos</h3>
             <div id="speeds" class="chips"></div>
           </div>
@@ -275,7 +279,7 @@
         <details class="howto">
           <summary>¿Cómo se juega?</summary>
           <ul>
-            <li>El auto acelera solo. Doblás con <b>◀ ▶</b> (o las flechas / A D). Los dos a la vez <b>frenan</b>.</li>
+            <li>El auto acelera solo. Doblás con <b>◀ ▶</b> (o las flechas / A D). Los dos a la vez <b>frenan hasta parar</b> el auto; para atrás (▼ / S) lo hace ir más despacio.</li>
             <li>En la compu cada uno juega con <b>su propio teclado</b>: mirá <b>⌨️ Mis teclas</b> para elegir las tuyas.</li>
             <li>La cámara sigue al que va <b>primero</b>: hay un <b>círculo</b> alrededor y el que se queda afuera queda eliminado. Si no te ves, mirá la flecha de tu color en el borde.</li>
             <li>Ojo con la calle: hay <b>pozos</b> que se te tragan, <b>agua</b> que se cruza saltando con la rampa (hay que llegar rápido), <b>puentes</b> sin baranda y <b>bifurcaciones</b> que se vuelven a juntar.</li>
@@ -358,6 +362,7 @@
 <div id="netStatus" class="hidden">Conectando…</div>
 <div id="toast" class="hidden"></div>
 
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three-addons/" } }</script>
 <script src="/shared/common.js"></script>
 <script src="/shared/tracks.js"></script>
 <script src="sfx.js"></script>

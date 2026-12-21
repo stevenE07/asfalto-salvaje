@@ -51,6 +51,12 @@
   };
 
   // Velocidad de los autos, elegida por el anfitrión en el lobby
+  // el tamaño de las pistas de carrera
+  const SIZES = [
+    { v: 'chico', name: 'Chicas', icon: '🏁' },
+    { v: 'grande', name: 'Grandes', icon: '🗺️' },
+    { v: 'todos', name: 'Todas', icon: '🎲' },
+  ];
   const SPEEDS = [
     { v: 0.8, name: 'Tranqui', icon: '🚐' },
     { v: 1, name: 'Normal', icon: '🚗' },
@@ -101,11 +107,11 @@
   const F = {
     ALIVE: 1, SPIN: 2, SHIELD: 4, TURBO: 8, OFFROAD: 16, SKID: 32, WARN: 64, FLASH: 128, SHIELD_LOW: 256, BRAKE: 512,
     INV: 1024, MUD: 2048, CHOKE: 4096, HOOK: 8192, AIR: 16384, SMOKE: 32768, FOG: 65536,
-    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288,
+    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288, FALL: 1048576,
   };
 
   const api = {
-    COLORS, ITEMS, ITEM_LIST, ANTIS, ANTI_LIST, TRAITS, SPEEDS, GRIPS, MODES, PHASES, F,
+    COLORS, ITEMS, ITEM_LIST, ANTIS, ANTI_LIST, TRAITS, SPEEDS, GRIPS, SIZES, MODES, PHASES, F,
     GAMES, GAME_LIST, TEAMS, PAINT_CELL,
     TARGETS: [5, 10, 15],
     WAVE_R: 215, WAVE_HIT: 130,   // alcance de la onda expansiva

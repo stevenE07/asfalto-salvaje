@@ -112,6 +112,9 @@ piso, el ancho, los bordes y lo que hay alrededor:
 | Neón Nocturno | 🚧 Un **peaje**: cuatro carriles entre cabinas, cada uno con una barrera que sube y baja a su ritmo. Hay que meterse por el que esté abierto. |
 | Infierno Oxidado | ⚙️ **Pistones** de la prensa que suben y bajan del piso, de un lado y del otro. |
 | Lago Congelado | 🧊 **Hielo fino** que se raja (titila) y después se abre: si estás arriba, te hundís. |
+| Cumbre Nevada | 🚂 El **tren de montaña** en la aldea de abajo y 🪨 un **alud de piedras** en la serpentina. |
+| Gran Ciudad | 🚧 El **peaje** antes de la avenida larga. |
+| Gran Cañón | 🪨 **Rocas** que ruedan por el cañón. |
 
 **Las pistas**
 
@@ -126,6 +129,9 @@ Se anuncia al empezar la ronda.
 | Neón Nocturno | ⚡ **Franjas turbo:** flechas de neón pintadas en la calle que te dan un turbo al pasar por arriba. |
 | Infierno Oxidado | 🌋 **Erupción:** caen bombas de lava cerca de los autos. Un anillo rojo en el piso avisa dónde y cuándo. |
 | Lago Congelado | ⛸️ **Patinaje:** el freno casi no agarra y los choques entre autos empujan el doble. |
+| Cumbre Nevada | ❄️ **Escarcha**, como en el puerto. |
+| Gran Ciudad | ⚡ **Franjas turbo** en las avenidas y la autopista. |
+| Gran Cañón | 🌬️ **Viento** del desierto. |
 
 | Pista | Forma | Qué tiene |
 | --- | --- | --- |
@@ -135,6 +141,28 @@ Se anuncia al empezar la ronda.
 | Neón Nocturno | Avenida y rulo de autopista | La avenida pasa por abajo del rulo; el túnel, la autopista elevada, el callejón, obras, la plaza con una manzana en el medio, aceite y el canal con el puente cortado. |
 | Infierno Oxidado | Serpentina de horquillas | Lava, pozos de lava, chatarra, un abismo, un túnel de la mina, el desvío de la fundición, otro río de lava, un desfiladero y aceite en la última horquilla. La más brava. |
 | Lago Congelado | Con el lago abierto | Una grieta abierta, una isla de pinos, el lago abierto (nevado, con bloques de hielo y agujeros de pesca), bloques de hielo sueltos, la orilla sobre el agua abierta y las cabañas. |
+
+**Los mapas grandes:** más de tres veces más largos que las pistas chicas (unas 45.000 a 49.000 unidades contra 10.000 a 15.000), y son un mapa entero, no sólo una calle:
+
+- **Terreno con relieve:** el piso sube y baja. Hay cerros, mesetas, cañones con paredes y precipicios de verdad al costado de las cornisas. En subida el auto anda un poco más lento y en bajada un poco más rápido.
+- **Biomas:** el paisaje cambia a lo largo de la vuelta. Cambian el color del piso, la calle, las paredes, los árboles, el cielo y la luz, y también el agarre: en la nieve se patina más que en el pasto.
+- Cada uno tiene su música.
+
+En el lobby, en **Pistas**, el anfitrión elige si se corre en las chicas, en las grandes o en todas mezcladas.
+
+**Cornisas:** en las pistas grandes hay tramos que van por el borde de un precipicio, sin pared de ningún lado. Si te pasás de largo en una curva o te empujan, te caés al vacío y quedás afuera de la ronda.
+
+| Pista | Biomas y alturas |
+| --- | --- |
+| Cumbre Nevada | Valle verde al pie, montaña nevada que sube hasta la cumbre (la parte más alta del juego), el lago congelado de la aldea y de vuelta al valle. |
+| Gran Ciudad | Centro de neón, zona industrial en una loma (con el viaducto y la terraza en altura), el parque del canal, el puerto con los muelles altos y la autopista. |
+| Gran Cañón | Desierto con una meseta alta, tierras quemadas que bajan al fondo del cañón, la subida colgada de la pared, el oasis verde y otra vez el desierto. |
+
+| Pista | Forma | Qué tiene |
+| --- | --- | --- |
+| Cumbre Nevada | Serpentina de montaña con un rulo | Sale del pueblo, sube en serpentina (tres horquillas) por un camino de tierra con troncos, nieve con pozos y un paso entre piedras con alud; en la cresta, montículos de nieve; la cumbre es una ese entre rocas y la quebrada se cruza por un puente colgante; baja por un túnel y eses congeladas, salta el arroyo helado, pasa la aldea con el tren y vuelve dando un rulo que pasa por arriba de la largada. |
+| Gran Ciudad | Esquinas a 90° y autopista | La avenida, el túnel del bajo, una calle en obra, la plaza del centro con una manzana en el medio, aceite, la chicana entre paredones, el peaje, lomos de burro, el canal con el puente cortado, la autopista (con un bache) que cruza la avenida por arriba y el barrio. |
+| Gran Cañón | Un 8 enorme | El pueblito de la estación, la huella por las mesetas con lomas, un barranco con dos montículos, médanos con pozos, el puente del cruce, el lago seco sin carriles con rocas sueltas, el cañón que serpentea (con rocas que ruedan y un derrumbe), el oasis y otro barranco antes de volver a cruzar el medio. |
 
 **Empujones:** los choques entre autos son física pura. La fuerza se aplica en el punto donde
 se tocan: si empujás la **cola** de otro hacia la izquierda, su trompa se va de a poco hacia la

@@ -54,10 +54,11 @@ const SFX = (() => {
   // ------------------------------------------------------------------ música
   // Temas propios, generados en el momento: un secuenciador de 16 pasos por
   // compás con bajo, arpegio, melodía y batería. Cada tema tiene su ánimo:
-  // tranquilo en el menú, a fondo en las carreras, juguetón en los minijuegos.
+  // tranquilo en el menú, juguetón en los minijuegos, y cada pista de carrera
+  // con el suyo.
   const MUSIC_VOL = 1.5;           // volumen general de la música (los efectos van aparte)
   const mf = (m) => 440 * Math.pow(2, (m - 69) / 12);
-  const MAY = [0, 4, 7], MEN = [0, 3, 7];
+  const MAY = [0, 4, 7], MEN = [0, 3, 7], POW = [0, 7, 12];
   const _ = null;
   const SONGS = {
     menu: {
@@ -96,6 +97,148 @@ const SFX = (() => {
         ],
       },
     },
+    // ---- un tema propio por cada pista de carrera (se elige por el lugar)
+    // Valle Verde: rock de ruta, alegre y con sol
+    valle: {
+      bpm: 144, vol: 0.8,
+      prog: [[48, MAY], [55, MAY], [57, MEN], [53, MAY]],
+      bass: { steps: [0, 3, 6, 8, 10, 14], type: 'triangle', oct: -12, len: 0.16, vol: 0.34 },
+      arp: { every: 2, type: 'square', oct: 12, len: 0.08, vol: 0.03, order: [0, 2, 1, 2] },
+      kick: [0, 6, 8], kv: 0.55, snare: [4, 12], sv: 0.26, hat: [0, 2, 4, 6, 8, 10, 12, 14], hv: 0.05,
+      lead: {
+        type: 'square', oct: 12, vol: 0.05, len: 0.18, cutoff: 3000,
+        frases: [
+          [2, _, 1, _, 0, _, 1, 2, _, 2, _, 2, 1, _, _, _],
+          [0, _, 2, _, 4, _, 4, _, 3, _, 2, _, 1, _, 2, _],
+        ],
+      },
+    },
+    // Duna Roja: misterioso, con escala del desierto y ritmo arrastrado
+    duna: {
+      bpm: 118, vol: 0.85, swing: 0.22,
+      prog: [[52, MEN], [53, MAY], [52, MEN], [50, MAY]],
+      bass: { steps: [0, 3, 6, 10, 12], type: 'sawtooth', oct: -12, len: 0.22, vol: 0.22, cutoff: 500 },
+      arp: { every: 2, type: 'sawtooth', oct: 12, len: 0.12, vol: 0.03, order: [0, 1, 2, 1, 0, 2, 1, 2], cutoff: 1400 },
+      kick: [0, 7, 10], kv: 0.55, snare: [8], sv: 0.3, hat: [3, 7, 11, 15], hv: 0.06,
+      lead: {
+        type: 'triangle', oct: 12, vol: 0.09, len: 0.3,
+        frases: [
+          [0, _, _, 1, 2, _, 1, _, 0, _, _, _, 2, 1, 0, _],
+          [3, _, 2, _, 1, _, _, 2, 1, _, 0, _, _, _, _, _],
+        ],
+      },
+    },
+    // Puerto Helado: brillante, con campanitas y bajo redondo
+    hielo: {
+      bpm: 134, vol: 0.85,
+      prog: [[57, MEN], [53, MAY], [60, MAY], [55, MAY]],
+      pad: { type: 'sine', oct: 0, vol: 0.05 },
+      bass: { steps: [0, 4, 8, 11, 14], type: 'triangle', oct: -12, len: 0.2, vol: 0.32 },
+      arp: { every: 1, type: 'sine', oct: 24, len: 0.12, vol: 0.05, order: [0, 1, 2, 3, 2, 1] },
+      kick: [0, 8, 10], kv: 0.45, snare: [4, 12], sv: 0.18, hat: [2, 6, 10, 14], hv: 0.06,
+      lead: {
+        type: 'sine', oct: 24, vol: 0.09, len: 0.25,
+        frases: [
+          [0, _, _, 2, _, _, 4, _, 3, _, _, 2, _, _, _, _],
+          [4, _, 3, _, 2, _, _, 1, 2, _, _, _, 0, _, _, _],
+        ],
+      },
+    },
+    // Neón Nocturno: synthwave a toda velocidad, bajo que bombea
+    neon: {
+      bpm: 160, vol: 0.75,
+      prog: [[50, MEN], [46, MAY], [53, MAY], [48, MAY]],
+      pad: { type: 'sawtooth', oct: 0, vol: 0.025, cutoff: 1200 },
+      bass: { steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], type: 'sawtooth', oct: -12, len: 0.09, vol: 0.16, cutoff: 900, octUp: [2, 6, 10, 14] },
+      arp: { every: 1, type: 'square', oct: 12, len: 0.06, vol: 0.03, order: [0, 1, 2, 3, 4, 3, 2, 1] },
+      kick: [0, 4, 8, 12], kv: 0.6, snare: [4, 12], sv: 0.3, hat: [2, 6, 10, 14], hv: 0.08,
+      lead: {
+        type: 'sawtooth', oct: 12, vol: 0.05, len: 0.22, cutoff: 2600,
+        frases: [
+          [3, _, _, 2, _, _, 1, _, 2, _, _, 0, _, _, _, _],
+          [0, _, 1, _, 2, _, 3, _, 4, _, _, 3, _, 2, _, _],
+        ],
+      },
+    },
+    // Infierno Oxidado: metal pesado, acordes de quinta y doble bombo
+    hardcore: {
+      bpm: 172, vol: 0.75,
+      prog: [[40, POW], [40, POW], [43, POW], [41, POW]],
+      bass: { steps: [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14], type: 'sawtooth', oct: 0, len: 0.08, vol: 0.2, cutoff: 1100 },
+      arp: { every: 4, type: 'sawtooth', oct: 12, len: 0.22, vol: 0.04, order: [0, 1, 0, 2], cutoff: 1800 },
+      kick: [0, 2, 4, 6, 8, 10, 12, 14], kv: 0.5, snare: [4, 12], sv: 0.34, hat: [0, 4, 8, 12], hv: 0.08,
+      lead: {
+        type: 'square', oct: 24, vol: 0.045, len: 0.14, cutoff: 2400,
+        frases: [
+          [0, _, 1, _, 0, _, 2, _, 1, _, 0, _, 1, 2, 3, _],
+          [3, _, _, 2, _, _, 1, _, 2, _, 1, _, 0, _, _, _],
+        ],
+      },
+    },
+    // Lago Congelado: tranquilo y soñado, para patinar
+    lago: {
+      bpm: 112, vol: 0.9,
+      prog: [[53, MAY], [57, MEN], [50, MEN], [55, MAY]],
+      pad: { type: 'triangle', oct: 0, vol: 0.06 },
+      bass: { steps: [0, 10], type: 'sine', oct: -12, len: 0.6, vol: 0.38 },
+      arp: { every: 2, type: 'triangle', oct: 12, len: 0.3, vol: 0.06, order: [0, 2, 4, 2, 3, 1, 2, 1] },
+      kick: [0, 10], kv: 0.4, snare: [8], sv: 0.14, hat: [4, 12], hv: 0.04,
+      lead: {
+        type: 'sine', oct: 24, vol: 0.08, len: 0.45,
+        frases: [
+          [2, _, _, _, 1, _, _, _, 0, _, _, 1, 2, _, _, _],
+          [4, _, _, _, 3, _, _, 2, 1, _, _, _, _, _, _, _],
+        ],
+      },
+    },
+    // ---- las pistas grandes
+    // Cumbre Nevada: épico, de aventura en la montaña, con campanas arriba
+    cumbre: {
+      bpm: 138, vol: 0.8,
+      prog: [[50, MAY], [48, MAY], [55, MAY], [50, MAY], [47, MEN], [48, MAY], [45, MEN], [45, MAY]],
+      pad: { type: 'triangle', oct: 0, vol: 0.04 },
+      bass: { steps: [0, 3, 6, 8, 11, 14], type: 'sawtooth', oct: -12, len: 0.16, vol: 0.2, cutoff: 650 },
+      arp: { every: 2, type: 'sine', oct: 24, len: 0.2, vol: 0.05, order: [0, 1, 2, 3, 2, 1, 3, 4] },
+      kick: [0, 3, 8, 11], kv: 0.55, snare: [4, 12], sv: 0.28, hat: [2, 6, 10, 14], hv: 0.06,
+      lead: {
+        type: 'square', oct: 12, vol: 0.05, len: 0.28, cutoff: 2800,
+        frases: [
+          [0, _, _, 1, 2, _, _, _, 3, _, 2, _, 1, _, _, _],
+          [2, _, 3, _, 4, _, _, _, 5, _, 4, _, 3, _, 2, _],
+          [4, _, _, 3, 2, _, _, 1, 2, _, _, _, 0, _, _, _],
+        ],
+      },
+    },
+    // Gran Ciudad: funk de noche, bajo saltarín y contratiempos
+    ciudad: {
+      bpm: 122, vol: 0.85,
+      prog: [[45, MEN], [45, MEN], [50, MAY], [52, MEN]],
+      bass: { steps: [0, 3, 6, 7, 10, 12, 14], type: 'square', oct: -12, len: 0.12, vol: 0.13, cutoff: 800, octUp: [7, 14] },
+      arp: { every: 4, type: 'sawtooth', oct: 12, len: 0.09, vol: 0.05, order: [0, 1, 2, 1], cutoff: 2200, offbeat: true },
+      kick: [0, 4, 8, 12], kv: 0.6, snare: [4, 12], sv: 0.26, hat: [2, 6, 10, 14, 15], hv: 0.08,
+      lead: {
+        type: 'square', oct: 24, vol: 0.04, len: 0.12, cutoff: 3200,
+        frases: [
+          [_, _, 2, _, _, 1, _, 0, _, _, 2, _, 3, _, 2, _],
+          [4, _, _, 3, _, 2, _, _, 1, _, 2, _, _, _, 0, _],
+        ],
+      },
+    },
+    // Gran Cañón: western, galope arrastrado y una melodía de trompeta
+    canon: {
+      bpm: 104, vol: 0.85, swing: 0.3,
+      prog: [[45, MEN], [43, MAY], [41, MAY], [40, MAY]],
+      bass: { steps: [0, 4, 6, 8, 12, 14], type: 'triangle', oct: 0, len: 0.2, vol: 0.36 },
+      arp: { every: 2, type: 'triangle', oct: 12, len: 0.12, vol: 0.05, order: [0, 2, 1, 2] },
+      kick: [0, 6, 8, 14], kv: 0.5, snare: [4, 12], sv: 0.22, hat: [2, 6, 10, 14], hv: 0.05,
+      lead: {
+        type: 'sawtooth', oct: 24, vol: 0.05, len: 0.5, cutoff: 1800,
+        frases: [
+          [0, _, _, _, _, _, 2, _, 4, _, _, _, 3, _, _, _],
+          [4, _, _, _, 3, _, 2, _, 1, _, _, _, _, _, _, _],
+        ],
+      },
+    },
   };
   let mus = null, musicOn = true, mood = null, cur = null, step = 0, bar = 0, tNext = 0, timer = null;
   try { musicOn = localStorage.getItem('as_music') !== '0'; } catch {}
@@ -128,18 +271,21 @@ const SFX = (() => {
   const nota = (raiz, tipo, i) => raiz + tipo[i % 3] + 12 * Math.floor(i / 3);
   function playStep(S, st, br, t) {
     const [raiz, tipo] = S.prog[br % S.prog.length], spb = 60 / S.bpm / 4;
+    if (S.swing && st % 2) t += spb * S.swing;           // (arrastrado: los contratiempos llegan tarde)
+    // el colchón: el acorde entero sostenido todo el compás
+    if (S.pad && st === 0) for (let i = 0; i < 3; i++) mNote(t, nota(raiz, tipo, i) + S.pad.oct, spb * 16, S.pad.type, S.pad.vol, S.pad.cutoff);
     const B = S.bass;
     if (B.steps.includes(st)) mNote(t, raiz + B.oct + (B.octUp && B.octUp.includes(st) ? 12 : 0), B.len / (S.bpm / 120), B.type, B.vol, B.cutoff);
     const A = S.arp;
-    if (st % A.every === 0) {
-      const k = A.order[(st / A.every) % A.order.length];
-      mNote(t, nota(raiz, tipo, k) + A.oct, A.len, A.type, A.vol);
+    if ((A.offbeat ? st - A.every / 2 : st) % A.every === 0) {   // (offbeat: en el contratiempo)
+      const k = A.order[Math.floor(st / A.every) % A.order.length];
+      mNote(t, nota(raiz, tipo, k) + A.oct, A.len, A.type, A.vol, A.cutoff);
     }
     // la melodía entra a partir del segundo vuelta y alterna frases
     const L = S.lead;
     if (L && br >= 4) {
       const fr = L.frases[Math.floor(br / 4) % L.frases.length], k = fr[st];
-      if (k != null) mNote(t, nota(raiz, tipo, k) + L.oct, L.len, L.type, L.vol);
+      if (k != null) mNote(t, nota(raiz, tipo, k) + L.oct, L.len, L.type, L.vol, L.cutoff);
     }
     if (S.kick.includes(st)) mKick(t, S.kv);
     if (S.snare.includes(st)) { mNoise(t, 0.13, S.sv, 'bandpass', 1900); mNote(t, 50, 0.06, 'triangle', S.sv * 0.5); }
@@ -185,7 +331,8 @@ const SFX = (() => {
     toggle() { muted = !muted; return !muted; },
     get muted() { return muted; },
     // el tema que tiene que sonar: 'menu', 'race', 'mini' o null (silencio)
-    music(m) { mood = SONGS[m] ? m : null; },
+    // (una pista sin tema propio usa el de carrera genérico)
+    music(m) { mood = SONGS[m] ? m : m ? 'race' : null; },
     toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('as_music', musicOn ? '1' : '0'); } catch {} return musicOn; },
     get musicOn() { return musicOn; },
     count(n) { if (ok()) tone(n > 0 ? 520 : 1040, n > 0 ? 0.18 : 0.45, 'square', 0.18); },

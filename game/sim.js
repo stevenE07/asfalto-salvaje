@@ -7,7 +7,7 @@ const { ROAD, CURB, WALL, JUMP_H, RAMP_LEN, BRIDGE_FUNNEL, project, projectGloba
   spanAt, forkHalf, holeGap, hazardAt, narrowHalf, smooth01, zoneK, zoneRoad, zoneWall, elevAt, trackWalls, onRamp,
   trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt } = Tracks;
 const { GAMES, GAME_LIST, TEAMS, PAINT_CELL } = Common;
-const { COLORS, MODES, TARGETS, MAX_PLAYERS, VIEW_R, CAR_R, ITEM_LIST, ANTIS, ANTI_LIST, SPEEDS, GRIPS,
+const { COLORS, MODES, TARGETS, MAX_PLAYERS, VIEW_R, CAR_R, ITEM_LIST, ANTIS, ANTI_LIST, SPEEDS, GRIPS, SIZES,
   WAVE_R, WAVE_HIT, PHASES, F, INTRO_TIME } = Common;
 
 const TRACKS = Tracks.TRACK_DEFS.map(Tracks.buildTrack);
@@ -16,6 +16,10 @@ const ARENAS = Tracks.ARENA_DEFS.map(Tracks.buildArena);
 const TAU = Math.PI * 2;
 const DT = 1 / 60;
 const MAX_SPEED = 540, ACCEL = 560;
+// rubber banding: el que viene atrás del primero anda hasta un 13% más rápido
+// (a RUBBER_D de distancia ya tiene todo el envión); el que puntea con mucha
+// ventaja, un poco menos. Así el pelotón se mantiene junto y nadie queda perdido.
+const RUBBER = 0.13, RUBBER_LEAD = 0.04, RUBBER_D = 1100;
 const KO_SD_START = 40, KO_SD_LEN = 35, KO_SD_MIN = 0.18;
 const AR_SD_START = 45, AR_SD_LEN = 30;
 const LOBBY_DROP_MS = 15000;
@@ -32,7 +36,7 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 // ------------------------------------------------------------------ partida
 function createGame() {
   return {
-    phase: 'lobby', mode: 'knockout', target: 10, speed: 1, grip: 1,
+    phase: 'lobby', mode: 'knockout', target: 10, speed: 1, grip: 1, size: 'todos',
     players: [], world: null, phaseT: 0, round: 0,
     trackQueue: [], arenaIdx: 0, champion: null, roundWinner: null,
     events: [], nextId: 1, joinSeq: 0, clock: 0, countShown: 4, wid: 0, oid: 0,
@@ -97,7 +101,7 @@ function makeCar(W, p, x, y, a) {
     item: null, roll: 0, rollItem: null, turbo: 0, shield: 0, spin: 0, spinDir: 1, av: 0, invuln: 0, oilImm: 0,
     anti: null, inv: 0, mud: 0, chk: 0, fog: 0, smk: 0,
     magnet: 0, bumper: 0, draft: 0,    // imán y rebote activos; rebufo (pegado atrás de otro)
-    air: 0, airTot: 0, z: 0,            // salto: segundos en el aire y altura
+    air: 0, airTot: 0, z: 0, cae: 0,            // salto: segundos en el aire y altura
     hp: 3, hitFlash: 0, sdT: 0, seg: 0, s: 0, prog: 0, offroad: false, warn: 0, heldT: 0, skid: false, brake: false,
     speedMul: (p.kind === 'bot' ? 0.95 : 1) * (W.speed || 1), fxT: 0,
     bot: p.kind === 'bot' ? { mag: 1, lane: rand(-60, 60), laneT: rand(1, 3), itemT: 1, antiT: rand(4, 8), skill: rand(0.8, 1), stuckT: 0, forkSide: Math.random() < 0.5 ? -1 : 1 } : null,
@@ -225,15 +229,15 @@ function damage(g, W, c, n) {
 const MOTIVOS = {
   camera: 'quedó atrás', pozo: 'se tragó el pozo', agua: 'se fue al agua', vacio: 'se cayó al vacío',
   barranco: 'se cayó al barranco', lava: 'se derritió en la lava', hielo: 'se hundió en el agua helada',
-  barro: 'se hundió en el barro', arena: 'se lo tragó la arena', obra: 'se cayó en la obra',
-  plataforma: 'se cayó de la plataforma', bomba: 'explotó con la bomba', refugio: 'no llegó a una plataforma y se lo tragó la lava', lava: 'lo tiraron de la plataforma a la lava',
+  puente: 'se cayó del puente', barro: 'se hundió en el barro', arena: 'se lo tragó la arena', obra: 'se cayó en la obra',
+  plataforma: 'se cayó de la plataforma', bomba: 'explotó con la bomba', refugio: 'no llegó a una plataforma y se lo tragó la lava', lavaRef: 'lo tiraron de la plataforma a la lava',
 };
 function eliminate(g, W, c, why) {
   if (!c.alive || W.over) return;
   if (W.cars.filter((x) => x.alive).length <= 1) { c.hp = Math.max(c.hp, 1); return; } // el último nunca muere
   c.alive = false; c.item = null; c.roll = 0; c.anti = null; c.inv = c.mud = c.chk = c.fog = c.smk = 0;
   W.elimOrder.push(c);
-  ev(g, { e: 'elim', id: c.p.id, x: r1(c.x), y: r1(c.y), c: c.color });
+  ev(g, { e: 'elim', id: c.p.id, x: r1(c.x), y: r1(c.y), c: c.color, h: c.z < -60 ? 1 : 0 });
   ev(g, { e: 'toast', text: `${c.name} ${MOTIVOS[why] || 'explotó'}`, c: c.color });
   vibrate(g, c.p, [220, 80, 320]);
 }
@@ -347,6 +351,7 @@ function useAnti(g, W, c) {
     pegados++;
   }
   ev(g, { e: 'sfx', s: def.sfx });
+  ev(g, { e: 'usa', k: 'anti', x: r1(c.x), y: r1(c.y) });
   ev(g, { e: 'toast', text: pegados ? `${c.name} ${def.desc} a todos` : `${c.name} tiró ${def.name} pero todos tenían escudo`, c: c.color });
   vibrate(g, c.p, 40);
 }
@@ -356,6 +361,8 @@ function useItem(g, W, c) {
   if (!it || !c.alive || c.spin > 0) return;
   c.item = null; c.heldT = 0;
   const fx = Math.cos(c.a), fy = Math.sin(c.a);
+  // dónde se usó (para el estallido de luz; la onda y el intercambio tienen el suyo)
+  if (it !== 'wave' && it !== 'swap') ev(g, { e: 'usa', k: it, x: r1(c.x), y: r1(c.y) });
   switch (it) {
     case 'turbo':
       c.turbo = 1.35; ev(g, { e: 'sfx', s: 'turbo' }); break;
@@ -379,7 +386,7 @@ function useItem(g, W, c) {
         const pr = project(W.map, bx, by, c.seg, 10);
         ba = Math.atan2(pr.ny, pr.nx);              // de costado a costado de la calle
       }
-      W.barriers.push({ id: ++g.oid, x: bx, y: by, a: ba, hl: 95, hw: 13, life: 7, owner: c, ownT: 0.8, z: c.z });
+      W.barriers.push({ id: ++g.oid, x: bx, y: by, a: ba, hl: 72, hw: 13, life: 7, owner: c, ownT: 0.8, z: c.z });
       ev(g, { e: 'sfx', s: 'barrier' }); break;
     }
     case 'smoke':
@@ -481,9 +488,11 @@ function stepCar(g, W, c, dt) {
   const inp = c.p.input;
   let L = !!inp.l, R = !!inp.r, brake = !!inp.b;
   if (c.inv > 0) { const t = L; L = R; R = t; }   // anti-poder: izquierda va a la derecha
-  if (L && R) { brake = true; L = R = false; }
+  // izquierda y derecha a la vez: frena del todo hasta quedar parado (para atrás sólo afloja)
+  let parar = false;
+  if (L && R) { brake = parar = true; L = R = false; }
   const loose = c.spin > 0;              // sin control (trompo, aceite, misil)
-  if (loose) { L = R = brake = false; c.spin -= dt; }
+  if (loose) { L = R = brake = parar = false; c.spin -= dt; }
   const dirIn = (R ? 1 : 0) - (L ? 1 : 0);
   if (dirIn !== 0 && dirIn === c.steerDir) c.hold += dt;
   else { c.hold = dirIn ? dt : 0; c.steerDir = dirIn; }
@@ -511,6 +520,10 @@ function stepCar(g, W, c, dt) {
   max *= c.surfMax;                               // barro, arena, nieve
   if (c.chk > 0) max *= 0.6;                      // anti-poder: motor ahogado
   if (W.potato === c) max *= 1.12;                // con la bomba encima se anda un poco más rápido
+  if (!W.arena && W.leader && W.leader.alive) {
+    if (c !== W.leader) max *= 1 + RUBBER * clamp((W.leader.prog - c.prog) / RUBBER_D, 0, 1);
+    else max *= 1 - RUBBER_LEAD * clamp((W.lead2 || 0) / RUBBER_D, 0, 1);
+  }
   // rebufo: pegado atrás de otro auto que va para el mismo lado, el aire te lleva
   if (!W.arena || W.game === 'battle') {
     let rebufo = false;
@@ -532,6 +545,7 @@ function stepCar(g, W, c, dt) {
   if (brake) max *= patin ? 0.55 : 0.3;
   // arriba de la plataforma con lava, frenando se clava: hay que aguantar los empujones
   if (brake && W.game === 'refugio' && W.ref.lava) max = 0;
+  if (parar) max = 0;
   let aLon;
   if (loose) aLon = -vLon * 1.5;
   else if (vLon < max) aLon = ACCEL * (c.turbo > 0 ? 1.8 : 1);
@@ -633,13 +647,43 @@ function launch(g, c, speed, largo, alto, tmin) {
 }
 
 // Se cayó al agua, a un pozo o al vacío. k: 0 vacío, 1 agua, 2 lava, 3 barro
-function fallOut(g, W, c, why, k) {
-  if (!c.alive) return;
+// fondo: a qué altura está el piso donde se estrella (sin fondo: un vacío hondo)
+function fallOut(g, W, c, why, k, fondo) {
+  if (!c.alive || c.cae > 0) return;
+  // un precipicio: el auto sigue de largo, cae, y recién al tocar el fondo se destruye
+  if (!k && !W.arena && W.cars.filter((x) => x.alive).length > 1) {
+    c.cae = 1e-3; c.caeWhy = why; c.caeZ = c.z || 0; c.caeFin = fondo;
+    c.vx *= 0.8; c.vy *= 0.8; c.turbo = 0; c.air = 0; c.spin = 0;
+    c.av = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2);
+    ev(g, { e: 'sfx', s: 'fall' });
+    vibrate(g, c.p, 80);
+    return;
+  }
   ev(g, { e: 'splash', x: r1(c.x), y: r1(c.y), k: k || 0, c: c.color });
   ev(g, { e: 'sfx', s: k ? 'splash' : 'fall' });
   c.vx = 0; c.vy = 0; c.av = 0; c.turbo = 0; c.air = 0; c.z = 0;
   eliminate(g, W, c, why);
   if (c.alive) rescue(W, c);     // el último nunca muere: lo sacamos de ahí
+}
+
+// Cayendo al precipicio: sin control, sigue de largo y baja cada vez más rápido
+const CAE_T = 0.9, CAE_G = 1300;
+function stepCaida(g, W, c, dt) {
+  c.cae += dt;
+  c.x += c.vx * dt; c.y += c.vy * dt;
+  c.vx *= Math.exp(-0.6 * dt); c.vy *= Math.exp(-0.6 * dt);
+  c.a = angNorm(c.a + c.av * dt);
+  c.z = c.caeZ - 0.5 * CAE_G * c.cae * c.cae;
+  c.steer = 0; c.offroad = c.skid = c.brake = false; c.drift = 0;
+  if (c.caeFin != null) {
+    if (c.z > c.caeFin) return;
+    c.z = c.caeFin;                 // se estrelló contra el piso de abajo
+  } else if (c.cae < CAE_T) return;
+  // tocó el fondo
+  c.cae = 0;
+  c.vx = c.vy = c.av = 0;
+  eliminate(g, W, c, c.caeWhy);
+  if (c.alive) rescue(W, c);     // si justo quedó último, lo sacamos de ahí
 }
 
 // Lo deja de nuevo en la pista, pasado el obstáculo.
@@ -697,6 +741,8 @@ function blockHit(g, W, c, pr, f) {
 }
 
 // Un poste suelto (bolardo, roca, fuente, pila de contenedores): rebota en redondo.
+const PUENTE_ABIERTO = 20;           // desde esta altura, el puente sobre la pista no tiene baranda
+const GRUA_PARTES = [-8, 26, 58];   // círculos a lo largo del autoelevador (del centro hacia la carga)
 function postHit(g, c, f) {
   const dx = c.x - f.x, dy = c.y - f.y, d = Math.hypot(dx, dy), m = f.r + CAR_R * 0.8;
   if (d >= m || d < 1e-6) return;
@@ -712,12 +758,39 @@ function postHit(g, c, f) {
 
 // Devuelve los bordes [izquierdo, derecho] en este punto, o null si el auto se
 // acaba de caer. Cada costado puede tener su propio borde (desvíos, costa).
+// el agarre de cada bioma (el del tema)
+const BIOME_GRIP = Object.fromEntries(Object.entries(Tracks.THEMES).map(([k, v]) => [k, v.grip || 1]));
 function trackHazards(g, W, c, pr) {
   const T = W.map;
   let limL = WALL - CAR_R * 0.8, limR = limL;
   c.surf = 1; c.surfMax = 1; c.roadL = ROAD; c.roadR = ROAD;
   const tt = W.raceStart ? W.time - W.raceStart : 0;     // tiempo de carrera: mueve trenes, pistones...
   if (!c.air) c.z = elevAt(T, pr.s);       // arriba de un puente va más alto
+  // el puente que pasa por encima de la pista no tiene baranda: si te pasás del
+  // borde del tablero, te caés hasta el piso de abajo
+  const elev = T.elev ? elevAt(T, pr.s) : 0;
+  if (elev > PUENTE_ABIERTO) {
+    limL = limR = WALL + 60;
+    if (c.air <= 0 && Math.abs(pr.lat) > WALL + 12) { fallOut(g, W, c, 'puente', 0, 0); return null; }
+  }
+  // en los mapas grandes: la pendiente y el bioma
+  if (T.terreno) {
+    const i = pr.seg, j = (i + 4) % T.N;
+    if (T.alt) {
+      let ds = T.cum[j] - T.cum[i]; if (ds <= 0) ds += T.L;
+      const pend = (T.alt[j] - T.alt[i]) / ds;         // + subiendo, - bajando
+      const dir = c.vx * T.tx[i] + c.vy * T.ty[i] >= 0 ? 1 : -1;
+      c.surfMax *= clamp(1 - pend * dir * 2.2, 0.82, 1.14);
+    }
+    if (T.biome) c.surf *= (BIOME_GRIP[T.biomeKeys[T.biome[i]]] || 1) / (BIOME_GRIP[T.themeKey] || 1);
+  }
+  // faroles y árboles: se chocan como un poste (salvo volando o pasando por un puente arriba)
+  if (T.props && c.air <= 0 && (c.z || 0) < 30) {
+    for (const p of T.props) {
+      let ds = Math.abs(p.s - pr.s); if (ds > T.L / 2) ds = T.L - ds;
+      if (ds < p.r + CAR_R * 2) postHit(g, c, p);
+    }
+  }
   if (!T.feats || !T.feats.length) return [limL, limR];
   const air = c.air > 0;
   const ad = Math.abs(pr.lat);
@@ -763,8 +836,13 @@ function trackHazards(g, W, c, pr) {
     }
     if (f.t === 'grua') {
       if (air || Math.abs(holeGap(T, pr.s, f)) > f.r + CAR_R * 2) continue;
-      const gr = gruaAt(f, tt), p = pointAt(T, f.s);
-      postHit(g, c, { x: p.x + p.nx * gr.lat, y: p.y + p.ny * gr.lat, r: f.r });
+      // el autoelevador entero: la máquina, el mástil y la carga que lleva adelante
+      // (mira para donde va, de costado a la calle)
+      const gr = gruaAt(f, tt), p = pointAt(T, f.s), sg = Math.sign(gr.v || 1);
+      for (const o of GRUA_PARTES) {
+        const l = gr.lat + sg * o;
+        postHit(g, c, { x: p.x + p.nx * l, y: p.y + p.ny * l, r: 26 });
+      }
       continue;
     }
     if (f.t === 'hielofino') {
@@ -822,7 +900,7 @@ function trackHazards(g, W, c, pr) {
         c.surfMax *= 1 + (f.max - 1) * k;
       }
       // la costa no tiene pared del lado del mar
-      if (f.open && !air && k > 0.5 && pr.lat * f.side > f.edge) { fallOut(g, W, c, f.fall, f.splash); return null; }
+      if (f.open && !air && k > 0.5 && (f.both ? Math.abs(pr.lat) : pr.lat * f.side) > f.edge) { fallOut(g, W, c, f.fall, f.splash); return null; }
     } else if (f.t === 'bridge') {
       // en las puntas las barandas se cierran en embudo; en el medio no hay nada
       const borde = Math.min(d, f.len - d);
@@ -925,7 +1003,7 @@ function carCollisions(g, W) {
     const afx = Math.cos(a.a) * BODY_OFF, afy = Math.sin(a.a) * BODY_OFF;
     for (let j = i + 1; j < cs.length; j++) {
       const b = cs[j]; if (!b.alive) continue;
-      if (a.air > 0 || b.air > 0) continue;        // en el aire no se chocan
+      if (a.air > 0 || b.air > 0 || a.cae > 0 || b.cae > 0) continue;        // en el aire (o cayendo) no se chocan
       if (Math.abs(a.z - b.z) > 30) continue;      // uno pasa por el puente y el otro por abajo
       const cdx = b.x - a.x, cdy = b.y - a.y;
       if (cdx * cdx + cdy * cdy >= REACH * REACH) continue;
@@ -1015,6 +1093,7 @@ function botThink(W, c, dt) {
     }
     // obstáculos: esquivar pozos, centrarse en el puente, elegir un lado en la bifurcación
     let saltando = false;
+    b.cornisa = false;
     const pozos = [];
     const sLook = T.cum[i];
     for (const f of T.feats || []) {
@@ -1031,7 +1110,10 @@ function botThink(W, c, dt) {
       // autoelevador: un poste que está donde está ahora
       if (f.t === 'grua') {
         const ttb = W.raceStart ? W.time - W.raceStart : 0;
-        if (Math.abs(holeGap(T, sLook, f)) < f.r + 190) pozos.push({ s: f.s, lat: gruaAt(f, ttb + 0.4).lat, r: f.r + 20 });
+        if (Math.abs(holeGap(T, sLook, f)) < f.r + 190) {
+          const gr = gruaAt(f, ttb + 0.4);
+          pozos.push({ s: f.s, lat: gr.lat + Math.sign(gr.v || 1) * 25, r: f.r + 45 });   // (con la carga que lleva adelante)
+        }
         continue;
       }
       if (f.t === 'water') {
@@ -1059,7 +1141,8 @@ function botThink(W, c, dt) {
         const rl = Math.min(zoneRoad(f, d, -1), zoneWall(f, d, -1) - 30) - 35;
         const rr = Math.min(zoneRoad(f, d, 1), zoneWall(f, d, 1) - 30) - 35;
         if (!T.feats.some((o) => o.t === 'fork' && spanAt(T, sLook, o) >= 0)) lane = clamp(lane, -rl, rr);
-        if (f.open) lane = f.side > 0 ? Math.min(lane, f.edge - 190) : Math.max(lane, -(f.edge - 190));   // lejos del agua
+        if (f.open && f.both) { lane = clamp(lane, -(f.edge - 105), f.edge - 105); b.cornisa = true; }   // por el medio de la cornisa
+        else if (f.open) lane = f.side > 0 ? Math.min(lane, f.edge - 190) : Math.max(lane, -(f.edge - 190));   // lejos del agua
       }
     }
     // calle cortada: ir por el lado libre del próximo bloque (o del que tiene al lado)
@@ -1136,6 +1219,8 @@ function botThink(W, c, dt) {
     const j = (c.seg + look * 2) % T.N;
     const dot = T.tx[c.seg] * T.tx[j] + T.ty[c.seg] * T.ty[j];
     if (!saltando && dot < 0.35 && speed > 330 + 80 * b.skill) brake = true;
+    // en la cornisa no hay pared que te ataje: las curvas, más despacio
+    if (b.cornisa && !saltando && dot < 0.75 && speed > 300 + 60 * b.skill) brake = true;
     if (enObra && speed > 360 + 70 * b.skill) brake = true;
   } else {
     const A = W.map;
@@ -1383,7 +1468,7 @@ function stepRefugio(g, W, dt) {
       if (z && Math.hypot(c.x - z.x, c.y - z.y) < z.r + CAR_R * 0.4) continue;   // (con media rueda afuera todavía aguanta)
       if (zonaDe(W, c) >= 0) { c.refZ = zonaDe(W, c); continue; }
       ev(g, { e: 'quema', x: r1(c.x), y: r1(c.y) });
-      eliminate(g, W, c, 'lava');
+      eliminate(g, W, c, 'lavaRef');
     }
   }
   if (R.t > 0) return;
@@ -1725,6 +1810,7 @@ function stepWorld(g, W, dt) {
   const live = g.phase === 'race' || g.phase === 'roundover' || g.phase === 'matchover';
   for (const c of W.cars) {
     if (!c.alive) continue;
+    if (c.cae > 0) { if (live) stepCaida(g, W, c, dt); continue; }
     if (c.bot) botThink(W, c, dt);
     if (!live) { c.p.input.fire = false; continue; }
     if (c.p.input.fire) { c.p.input.fire = false; useItem(g, W, c); }
@@ -2022,10 +2108,15 @@ function trackTrait(g, W, dt) {
 }
 
 function updateCamera(W, dt, live) {
-  let leader = null;
-  for (const c of W.cars) if (c.alive && (!leader || c.prog > leader.prog)) leader = c;
+  let leader = null, second = null;
+  for (const c of W.cars) {
+    if (!c.alive || c.cae > 0) continue;
+    if (!leader || c.prog > leader.prog) { second = leader; leader = c; }
+    else if (!second || c.prog > second.prog) second = c;
+  }
   if (!leader) return;
   W.leader = leader;
+  W.lead2 = second ? leader.prog - second.prog : 0;
   const look = 0.28 * W.shrink;
   const tx = leader.x + leader.vx * look, ty = leader.y + leader.vy * look;
   const k = live ? Math.min(1, dt * 5) : Math.min(1, dt * 3);
@@ -2079,7 +2170,7 @@ function startMatch(g) {
   g.players = g.players.filter((p) => p.kind === 'bot' || p.connected);
   for (const p of g.players) { p.score = 0; p.lastGain = 0; p.lastPlace = 0; }
   g.round = 0; g.champion = null; g.roundWinner = null;
-  g.trackQueue = shuffle([...TRACKS.keys()]);
+  g.trackQueue = pistasDe(g);
   g.arenaIdx = Math.floor(Math.random() * BATTLE_ARENAS.length);
   g.gameQueue = [];
   nextRound(g);
@@ -2101,9 +2192,14 @@ function nextGame(g) {
   }
   return g.gameQueue.shift();
 }
+// las pistas del tamaño que se eligió en el lobby, mezcladas
+function pistasDe(g) {
+  const ok = [...TRACKS.keys()].filter((i) => !g.size || g.size === 'todos' || TRACKS[i].size === g.size);
+  return shuffle(ok.length ? ok : [...TRACKS.keys()]);
+}
 function mapFor(g, game) {
   if (game === 'race') {
-    if (!g.trackQueue.length) g.trackQueue = shuffle([...TRACKS.keys()]);
+    if (!g.trackQueue.length) g.trackQueue = pistasDe(g);
     return ['track', g.trackQueue.shift()];
   }
   if (game === 'battle') { g.arenaIdx = (g.arenaIdx + 1) % BATTLE_ARENAS.length; return ['arena', BATTLE_ARENAS[g.arenaIdx]]; }
@@ -2215,6 +2311,7 @@ function command(g, p, isTv, a, v) {
     case 'target': if (TARGETS.includes(Number(v)) && g.phase === 'lobby') g.target = Number(v); break;
     case 'speed': if (g.phase === 'lobby' && SPEEDS.some((x) => x.v === Number(v))) g.speed = Number(v); break;
     case 'grip': if (g.phase === 'lobby' && GRIPS.some((x) => x.v === Number(v))) g.grip = Number(v); break;
+    case 'size': if (g.phase === 'lobby' && SIZES.some((x) => x.v === v)) { g.size = v; g.trackQueue = pistasDe(g); } break;
     case 'start': if (g.phase === 'lobby') startMatch(g); break;
     case 'again': if (g.phase === 'matchover') startMatch(g); break;
     case 'lobby': if (g.phase === 'matchover' || g.phase === 'roundover') goLobby(g); break;
@@ -2233,7 +2330,7 @@ function setConnected(g, p, on, now) {
 function meta(g) {
   const W = g.world, v = vip(g);
   return {
-    t: 'st', phase: g.phase, mode: g.mode, target: g.target, speed: g.speed, grip: g.grip, round: g.round, vip: v ? v.id : null,
+    t: 'st', phase: g.phase, mode: g.mode, target: g.target, speed: g.speed, grip: g.grip, size: g.size, round: g.round, vip: v ? v.id : null,
     players: g.players.map((p) => ({ id: p.id, name: p.name, color: p.color, kind: p.kind, on: p.connected, score: p.score, gain: p.lastGain, place: p.lastPlace })),
     roundWinner: g.roundWinner ? g.roundWinner.id : null,
     champion: g.champion ? g.champion.id : null,
@@ -2305,6 +2402,7 @@ function snapshot(g) {
       if (c.bumper > 0) f |= F.BUMPER;
       if (c.draft > 0) f |= F.DRAFT;
       if (c.air > 0) f |= F.AIR;
+      if (c.cae > 0) f |= F.FALL;
       return [c.p.id, r1(c.x), r1(c.y), r3(c.a), r2(c.steer), f, c.hp,
         ITEM_LIST.indexOf(c.roll > 0 ? 'roll' : c.item || ''), ANTI_LIST.indexOf(c.anti || ''), r1(c.z)];
     }),

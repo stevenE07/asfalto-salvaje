@@ -62,6 +62,9 @@
     costa: { road: 145, wall: 230, grip: 0.84, max: 0.92, open: true, edge: 200 },  // la orilla
     plaza: { road: 370, wall: 390, grip: 1, max: 1, taper: 320 },        // una plaza: la calle se abre
     explanada: { road: 440, wall: 460, grip: 1, max: 1, taper: 380 },    // un patio enorme, sin carriles
+    // una cornisa: la calle va por el borde de un precipicio (o de una terraza)
+    // y no tiene pared de ningún lado. Si te salís o te tiran, te caés.
+    cornisa: { road: 150, wall: 430, grip: 1, max: 1, open: true, both: true, edge: 182, taper: 200 },
   };
   const ELEV_RAMP = 460;      // lo que tarda en subir (o bajar) un puente sobre la ruta
   const ELEV_GAP = 45;        // diferencia de altura que alcanza para que dos tramos no se toquen
@@ -165,6 +168,9 @@
       points: [[0, 0], [720, -720], [1600, -1040], [2400, -880], [2800, -240], [2640, 480], [2160, 1000], [1040, 840], [0, 0], [-720, -720], [-1680, -1000], [-2640, -720], [-2880, 0], [-2640, 720], [-1920, 1040], [-1040, 840]],
       start: [-1500, 950],
       elev: [{ at: 0.556, len: 1920, h: 72 }],     // el puente sobre la ruta
+      // las lomas del valle: el camino del bosque sube al cerro y el pueblo baja
+      // (llano donde la ruta se cruza con el puente)
+      alt: [[0, 0], [0.2, 0], [0.27, 80], [0.34, 130], [0.4, 90], [0.48, 20], [0.53, 0], [0.71, 0], [0.77, 50], [0.88, 50], [0.95, 0]],
       features: [
         { t: 'water', k: 'rio', at: 0.05, len: 240, ramps: [[70, 95]], pad: [-80, 85] },   // del puente quedó la mitad derecha de este lado y la izquierda del otro: hay que saltar cruzado
         { t: 'zone', k: 'tierra', at: 0.16, len: 3800 },
@@ -186,6 +192,8 @@
       // (la calle se abre alrededor del ojo de agua), un derrumbe y otro barranco.
       name: 'Duna Roja', theme: 'duna', trait: 'viento',
       points: [[0, 0], [2400, -100], [3000, 400], [2700, 1000], [1800, 900], [1400, 1400], [2000, 2000], [3200, 2100], [3500, 2700], [2800, 3100], [800, 3000], [-200, 2400], [-400, 1200]],
+      // la huella sube a la meseta, baja por el desfiladero al oasis y cruza los médanos
+      alt: [[0, 0], [0.08, 0], [0.12, 40], [0.2, 90], [0.33, 90], [0.37, 30], [0.42, 15], [0.45, 0], [0.71, 0], [0.76, 70], [0.82, 40], [0.86, 0]],
       features: [
         { t: 'water', k: 'barranco', at: 0.05, len: 260, ramps: [[-95, 70], [95, 70]] },   // dos montículos, el medio se desmoronó
         { t: 'surface', k: 'arena', at: 0.105, len: 1050 },
@@ -209,6 +217,9 @@
       // el dique congelado y agujereado y el pueblo de pescadores.
       name: 'Puerto Helado', theme: 'hielo', trait: 'escarcha',
       points: [[0, 0], [1500, -300], [2800, 0], [3400, 800], [2900, 1500], [3300, 2200], [2700, 2900], [1600, 2850], [1150, 2200], [600, 2000], [100, 2500], [-600, 2200], [-500, 1000]],
+      // el puerto al nivel del mar; después del dique, la ruta trepa el acantilado
+      // y el pueblo de pescadores baja por la ladera
+      alt: [[0, 0], [0.67, 0], [0.72, 100], [0.76, 100], [0.82, 30], [0.9, 0]],
       features: [
         { t: 'water', k: 'grieta', at: 0.035, len: 210, ramps: [[-40, 125]] },   // el hielo se levantó de un lado
         { t: 'bridge', k: 'fiordo', at: 0.185, len: 520, w: 76 },
@@ -237,6 +248,8 @@
       points: [[0, 0], [2000, 0], [2900, 400], [2700, 1100], [2000, 1000], [1800, 300], [1700, -900], [1600, -1700], [400, -1700], [-600, -1500], [-1200, -700], [-700, 0]],
       start: [800, 0],
       elev: [{ at: 0.32, len: 1920, h: 72 }],      // el rulo de la autopista
+      // el barrio alto, en la loma (llano donde cruza la autopista)
+      alt: [[0, 0], [0.55, 0], [0.62, 60], [0.75, 60], [0.82, 0]],
       features: [
         // franjas turbo: en la avenida, arriba de la autopista y antes del aceite
         { t: 'pad', at: 0.025 }, { t: 'pad', at: 0.10 }, { t: 'pad', at: 0.36 }, { t: 'pad', at: 0.42 }, { t: 'pad', at: 0.775 },
@@ -258,6 +271,9 @@
       // paralelos unidos por horquillas. Lava, chatarra, el abismo, la mina, y
       // en la fundición un desvío: un pasillo angosto por afuera o el patio.
       name: 'Infierno Oxidado', theme: 'hardcore', trait: 'volcan',
+      // la serpentina trepa el volcán, un piso por tramo, hasta la boca; la vuelta
+      // larga baja por la ladera
+      alt: [[0, 70], [0.06, 70], [0.13, 140], [0.26, 140], [0.33, 210], [0.47, 210], [0.6, 120], [0.72, 30], [0.76, 0], [0.87, 0], [0.94, 70]],
       points: [[2200, 0], [2410, -56], [2564, -210], [2620, -420], [2564, -630], [2410, -784], [2200, -840], [400, -840], [190, -896], [36, -1050], [-20, -1260], [36, -1470], [190, -1624], [400, -1680], [2200, -1680], [3300, -1500], [3900, -600], [3700, 400], [2400, 850], [600, 850], [388, 793], [232, 638], [175, 425], [232, 213], [388, 57], [600, 0]],
       start: [1300, 0],
       features: [
@@ -282,6 +298,8 @@
       // bloques de hielo sueltos), agujeros de pesca, la orilla y las cabañas.
       name: 'Lago Congelado', theme: 'lago', trait: 'patin',
       points: [[0, 0], [1400, -200], [2600, 100], [3200, 800], [2900, 1600], [2000, 1900], [1000, 1700], [200, 2000], [-600, 1500], [-700, 600]],
+      // el lago es llano; la isla de los pinos, la loma de la orilla y las cabañas, no
+      alt: [[0, 0], [0.12, 0], [0.18, 40], [0.24, 40], [0.29, 0], [0.6, 0], [0.66, 50], [0.71, 0], [0.85, 0], [0.9, 25], [0.97, 0]],
       features: [
         { t: 'water', k: 'grieta', at: 0.08, len: 230, ramps: [[30, 140]] },   // ancha: se llega todos juntos desde la largada
         { t: 'fork', k: 'pinos', at: 0.2, len: 680, w: 60 },
@@ -300,6 +318,155 @@
         { t: 'zone', k: 'costa', at: 0.73, len: 1300, side: -1 },  // la orilla del hielo, sobre el agua abierta
         { t: 'loma', k: 'nieve', at: 0.895, n: 2, gap: 260 },   // montículos de nieve entre las cabañas
         { t: 'zone', k: 'pueblo', at: 0.88, len: 700 },      // las cabañas del lago
+      ],
+    },
+    {
+      // Las pistas grandes: el doble de largas, con muchas más cosas.
+      // Cumbre Nevada: sale del pueblo, sube la montaña en serpentina (tres
+      // horquillas, troncos, nieve, un alud de piedras), cruza la cumbre entre
+      // rocas y la quebrada por un puente colgante, baja por un túnel y eses
+      // congeladas, salta el arroyo helado, pasa la aldea y el tren de montaña,
+      // y vuelve dando un rulo que pasa por arriba de la recta de largada.
+      name: 'Cumbre Nevada', theme: 'hielo', trait: 'escarcha', music: 'cumbre', size: 'grande', scale: 1.4,
+      points: [
+        [0, 0], [-289, 0], [-578, 0], [-867, 0], [-1156, 0], [-1444, 0], [-1733, 0], [-2022, 0], [-2311, 0], [-2600, 0],
+        [-2825, -60], [-2990, -225], [-3050, -450], [-3050, -750], [-3106, -960], [-3260, -1114], [-3470, -1170], [-3756, -1170], [-4041, -1170], [-4327, -1170],
+        [-4613, -1170], [-4899, -1170], [-5184, -1170], [-5470, -1170], [-5685, -1228], [-5842, -1385], [-5900, -1600], [-5842, -1815], [-5685, -1972], [-5470, -2030],
+        [-5187, -2030], [-4903, -2030], [-4620, -2030], [-4337, -2030], [-4053, -2030], [-3770, -2030], [-3551, -2043], [-3335, -2083], [-3118, -2124], [-2899, -2137],
+        [-2684, -2195], [-2527, -2352], [-2469, -2567], [-2527, -2782], [-2684, -2939], [-2899, -2997], [-3199, -2997], [-3499, -2997], [-3799, -2997], [-4099, -2997],
+        [-4399, -2997], [-4699, -2997], [-4999, -2997], [-5214, -3055], [-5371, -3212], [-5429, -3427], [-5371, -3642], [-5214, -3799], [-4999, -3857], [-4690, -3857],
+        [-4381, -3857], [-4072, -3857], [-3763, -3857], [-3454, -3857], [-3145, -3857], [-2835, -3857], [-2526, -3857], [-2217, -3857], [-1908, -3857], [-1599, -3857],
+        [-1360, -3815], [-1149, -3693], [-969, -3589], [-763, -3553], [-558, -3589], [-378, -3693], [-167, -3815], [72, -3857], [352, -3857], [632, -3857],
+        [912, -3857], [1192, -3857], [1472, -3857], [1671, -3817], [1840, -3705], [1953, -3536], [1992, -3337], [1992, -3020], [1992, -2702], [1992, -2385],
+        [1992, -2068], [1992, -1750], [1951, -1480], [1829, -1234], [1722, -1016], [1685, -775], [1722, -535], [1829, -316], [1951, -71], [1992, 200],
+        [1992, 500], [1992, 800], [1992, 1100], [1950, 1310], [1831, 1489], [1653, 1608], [1442, 1650], [1160, 1650], [878, 1650], [596, 1650],
+        [314, 1650], [32, 1650], [-250, 1650], [-460, 1608], [-639, 1489], [-758, 1310], [-800, 1100], [-800, 800], [-800, 500], [-800, 200],
+        [-800, -100], [-800, -400], [-800, -700], [-762, -891], [-654, -1054], [-491, -1162], [-300, -1200], [0, -1200], [191, -1162], [354, -1054],
+        [462, -891], [500, -700], [500, -500], [462, -309], [354, -146], [191, -38],
+      ],
+      start: [-1800, 0],
+      elev: [{ at: 0.8276, len: 1920, h: 72 }],
+      // el valle verde al pie, la montaña nevada (sube hasta la cumbre, a 470),
+      // el lago congelado de la aldea y de vuelta al valle
+      biomes: [[0, 'valle'], [0.14, 'hielo'], [0.70, 'lago'], [0.80, 'valle']],
+      alt: [[0, 0], [0.06, 0], [0.14, 110], [0.28, 250], [0.40, 400], [0.47, 470], [0.56, 470], [0.60, 430], [0.68, 110], [0.73, 100], [0.78, 0]],
+      features: [
+        { t: 'zone', k: 'pueblo', at: 0.005, len: 1500 },          // el pueblo al pie de la montaña
+        { t: 'zone', k: 'tierra', at: 0.062, len: 2400 },          // empieza la subida: camino de tierra
+        { t: 'slalom', k: 'troncos', at: 0.075, n: 3 },             // los troncos de la tala
+        { t: 'surface', k: 'nieve', at: 0.17, len: 1500 },          // nieve en la ladera
+        { t: 'hole', at: 0.205, lat: 80, r: 56 },
+        { t: 'hole', at: 0.222, lat: -75, r: 52 },
+        { t: 'narrow', k: 'roca', at: 0.283, len: 1000, w: 116 },  // el paso entre las piedras
+        { t: 'rodantes', at: 0.293, n: 3, gap: 210, w: 116 },      // un alud de piedras
+        { t: 'zone', k: 'cornisa', at: 0.318, len: 2600 },         // la subida por el borde del precipicio, sin baranda
+        { t: 'loma', k: 'nieve', at: 0.405, n: 3, gap: 300 },       // montículos de nieve en la cresta
+        { t: 'zone', k: 'cornisa', at: 0.433, len: 1150 },         // la cresta, filosa
+        { t: 'narrow', k: 'roca', at: 0.474, len: 760, w: 124 },   // la cumbre: una ese entre las rocas
+        { t: 'bridge', k: 'abismo', at: 0.527, len: 620, w: 74 },  // el puente colgante sobre la quebrada
+        { t: 'zone', k: 'tunel', at: 0.597, len: 1300 },           // el túnel que baja la montaña
+        { t: 'surface', k: 'hielo', at: 0.645, len: 1300 },         // las eses de la bajada, congeladas
+        { t: 'zone', k: 'cornisa', at: 0.648, len: 1150 },         // ...y al borde del barranco
+        { t: 'water', k: 'grieta', at: 0.705, len: 220, ramps: [[-55, 115]] },   // el arroyo helado se partió
+        { t: 'zone', k: 'pueblo', at: 0.742, len: 1700 },          // la aldea de abajo
+        { t: 'tren', at: 0.768 },                                  // el tren de montaña
+        { t: 'surface', k: 'nieve', at: 0.88, len: 900 },
+        { t: 'hole', at: 0.935, lat: 78, r: 54 },
+      ],
+    },
+    {
+      // Gran Ciudad: esquinas a 90°, avenidas largas, el túnel del bajo, una
+      // calle en obra, la plaza del centro, aceite, la chicana entre paredones,
+      // el peaje, el canal y la autopista, que da la vuelta por el norte y
+      // cruza la avenida de la largada por arriba.
+      name: 'Gran Ciudad', theme: 'neon', trait: 'turbo', music: 'ciudad', size: 'grande', scale: 1.4,
+      points: [
+        [0, 0], [289, 0], [578, 0], [867, 0], [1156, 0], [1444, 0], [1733, 0], [2022, 0], [2311, 0], [2600, 0],
+        [2790, 51], [2929, 190], [2980, 380], [2980, 660], [2980, 940], [2980, 1220], [2980, 1500], [2980, 1780], [2929, 1970], [2790, 2109],
+        [2600, 2160], [2300, 2160], [2000, 2160], [1810, 2211], [1671, 2350], [1620, 2540], [1620, 2840], [1620, 3140], [1620, 3440], [1671, 3630],
+        [1810, 3769], [2000, 3820], [2300, 3820], [2600, 3820], [2900, 3820], [3200, 3820], [3500, 3820], [3690, 3871], [3829, 4010], [3880, 4200],
+        [3880, 4500], [3880, 4800], [3880, 5100], [3880, 5400], [3829, 5590], [3690, 5729], [3500, 5780], [3200, 5780], [2900, 5780], [2600, 5780],
+        [2300, 5780], [2145, 5800], [2000, 5860], [1804, 5932], [1596, 5932], [1400, 5860], [1255, 5800], [1100, 5780], [783, 5780], [466, 5780],
+        [149, 5780], [-169, 5780], [-486, 5780], [-803, 5780], [-1120, 5780], [-1320, 5726], [-1466, 5580], [-1520, 5380], [-1520, 5080], [-1520, 4780],
+        [-1520, 4480], [-1520, 4180], [-1520, 3880], [-1520, 3580], [-1520, 3280], [-1520, 2980], [-1520, 2680], [-1520, 2380], [-1520, 2080], [-1520, 1780],
+        [-1520, 1480], [-1520, 1180], [-1520, 880], [-1520, 580], [-1520, 280], [-1520, -20], [-1520, -320], [-1520, -620], [-1520, -920], [-1520, -1220],
+        [-1460, -1445], [-1295, -1610], [-1070, -1670], [-783, -1670], [-495, -1670], [-208, -1670], [80, -1670], [367, -1670], [655, -1670], [942, -1670],
+        [1230, -1670], [1455, -1610], [1620, -1445], [1680, -1220], [1680, -920], [1680, -620], [1680, -320], [1680, -20], [1680, 280], [1680, 580],
+        [1629, 770], [1490, 909], [1300, 960], [975, 960], [650, 960], [325, 960], [0, 960], [-190, 909], [-329, 770], [-380, 580],
+        [-380, 380], [-329, 190], [-190, 51],
+      ],
+      start: [1200, 0],
+      elev: [{ at: 0.8231, len: 1920, h: 72 }],
+      // el centro (neón), la zona industrial en la loma (viaducto y terraza),
+      // el parque del canal, el puerto con los muelles altos y la autopista
+      biomes: [[0, 'neon'], [0.28, 'hardcore'], [0.47, 'neon'], [0.56, 'valle'], [0.655, 'hardcore'], [0.74, 'neon']],
+      alt: [[0, 0], [0.28, 0], [0.305, 120], [0.33, 120], [0.355, 50], [0.40, 150], [0.43, 150], [0.46, 0], [0.655, 0], [0.668, 90], [0.705, 90], [0.72, 0]],
+      features: [
+        { t: 'pad', at: 0.03 },
+        { t: 'zone', k: 'tunel', at: 0.065, len: 1400 },           // el túnel del bajo
+        { t: 'slalom', k: 'obra', at: 0.158, n: 3, gap: 460 },      // calle en obra
+        { t: 'zone', k: 'plaza', at: 0.205, len: 2000 },           // la plaza del centro
+        { t: 'fork', k: 'manzana', at: 0.219, len: 1100, w: 140, taper: 260 },
+        { t: 'surface', k: 'aceite', at: 0.281, len: 800 },         // un camión perdió aceite
+        { t: 'pad', at: 0.335 },
+        { t: 'zone', k: 'cornisa', at: 0.309, len: 700 },          // el viaducto en obra: todavía sin baranda
+        { t: 'narrow', k: 'muro', at: 0.372, len: 900, w: 122 },   // la chicana, entre paredones
+        { t: 'zone', k: 'cornisa', at: 0.404, len: 850 },          // la terraza del estacionamiento
+        { t: 'peaje', at: 0.44 },                                  // el peaje antes de la avenida
+        { t: 'pad', at: 0.49 },
+        { t: 'loma', k: 'burro', at: 0.53, n: 3, gap: 300 },
+        { t: 'water', k: 'canal', at: 0.6, len: 240, ramps: [[-70, 90]] },   // el puente del canal, cortado
+        { t: 'zone', k: 'cornisa', at: 0.668, len: 1500 },         // la rampa de los muelles, entre dos dársenas
+        { t: 'pad', at: 0.66 },
+        { t: 'pad', at: 0.725 }, { t: 'pad', at: 0.765 },          // la autopista
+        { t: 'hole', at: 0.79, lat: -80, r: 54 },                   // un bache de obra en la autopista
+        { t: 'zone', k: 'pueblo', at: 0.885, len: 1500 },          // el barrio, de vuelta a la avenida
+      ],
+    },
+    {
+      // Gran Cañón: un 8 enorme en el desierto. El rulo del oeste es la huella
+      // por las mesetas; en el medio se cruza por un puente; el lago seco sin
+      // carriles, el cañón que serpentea (con rocas que ruedan y un derrumbe),
+      // el oasis y un barranco antes de volver a cruzar el medio por abajo.
+      name: 'Gran Cañón', theme: 'duna', trait: 'viento', music: 'canon', size: 'grande', scale: 1.4,
+      points: [
+        [5200, 0], [4771, 550], [4654, 1066], [4834, 1624], [4970, 2199], [4801, 2652], [4402, 2870], [4012, 2921], [3677, 2949], [3303, 2928],
+        [2889, 2772], [2451, 2494], [1990, 2121], [1509, 1667], [1014, 1148], [510, 585], [0, 0], [-510, -585], [-1014, -1148], [-1509, -1667],
+        [-1990, -2121], [-2451, -2494], [-2889, -2772], [-3299, -2942], [-3677, -3000], [-4020, -2942], [-4336, -2787], [-4646, -2538], [-4856, -2146], [-4868, -1634],
+        [-4800, -1093], [-4897, -561], [-5200, 0], [-5453, 609], [-5400, 1203], [-5084, 1699], [-4752, 2097], [-4526, 2451], [-4312, 2756], [-4020, 2942],
+        [-3677, 3000], [-3299, 2942], [-2889, 2772], [-2451, 2494], [-1990, 2121], [-1509, 1667], [-1014, 1148], [-510, 585], [0, 0], [510, -585],
+        [1014, -1148], [1509, -1667], [1990, -2121], [2451, -2494], [2889, -2772], [3295, -2957], [3677, -3051], [4027, -2963], [4245, -2673], [4371, -2337],
+        [4638, -2043], [5119, -1710], [5546, -1230], [5579, -620],
+      ],
+      start: [-2600, -2800],
+      elev: [{ at: 0.3656, len: 1920, h: 72 }],
+      // el desierto con la meseta (a 200), las tierras quemadas del cañón (el
+      // fondo, a -150), la subida colgada de la pared, el oasis y el desierto
+      biomes: [[0, 'duna'], [0.40, 'hardcore'], [0.665, 'duna'], [0.715, 'valle'], [0.80, 'duna']],
+      alt: [[0, 0], [0.06, 0], [0.13, 200], [0.25, 200], [0.31, 0], [0.43, 0], [0.49, 170], [0.545, 170], [0.57, -150], [0.64, -150], [0.72, 40], [0.78, 40], [0.80, 0]],
+      features: [
+        { t: 'zone', k: 'pueblo', at: 0.003, len: 1500 },          // el pueblito de la estación
+        { t: 'zone', k: 'tierra', at: 0.062, len: 3600 },          // la huella por las mesetas
+        { t: 'loma', k: 'tierra', at: 0.08, n: 5, gap: 240 },
+        { t: 'zone', k: 'cornisa', at: 0.17, len: 1800 },          // el camino por el filo de la meseta
+        { t: 'water', k: 'barranco', at: 0.235, len: 260, ramps: [[-95, 70], [95, 70]] },
+        { t: 'surface', k: 'arena', at: 0.28, len: 1200 },          // médanos antes del cruce
+        { t: 'hole', at: 0.295, lat: -72, r: 58 },
+        { t: 'hole', at: 0.315, lat: 76, r: 54 },
+        { t: 'zone', k: 'explanada', at: 0.425, len: 2400 },       // el lago seco: sin carriles
+        { t: 'post', k: 'roca', at: 0.442, lat: -210 },
+        { t: 'post', k: 'roca', at: 0.457, lat: 190 },
+        { t: 'post', k: 'roca', at: 0.472, lat: -30 },
+        { t: 'zone', k: 'cornisa', at: 0.5, len: 1650 },           // el borde del cañón, antes de bajar
+        { t: 'narrow', k: 'roca', at: 0.555, len: 1500, w: 126 },  // el cañón
+        { t: 'rodantes', at: 0.57, n: 3, gap: 220, w: 126 },       // se desprenden rocas
+        { t: 'slalom', k: 'rocas', at: 0.64, n: 3 },               // un derrumbe
+        { t: 'zone', k: 'cornisa', at: 0.668, len: 1900 },         // la salida del cañón, colgada de la pared
+        { t: 'zone', k: 'plaza', at: 0.735, len: 2000 },           // el oasis
+        { t: 'fork', k: 'oasis', at: 0.748, len: 1150, w: 160, taper: 320 },
+        { t: 'water', k: 'barranco', at: 0.83, len: 240, ramps: [[0, 80]], pad: [105, 60] },
+        { t: 'zone', k: 'cornisa', at: 0.785, len: 1700 },         // el desfiladero, antes del barranco
+        { t: 'surface', k: 'arena', at: 0.93, len: 900 },
       ],
     },
   ];
@@ -388,7 +555,9 @@
   }
 
   function buildTrack(def) {
-    const P = def.points, n = P.length;
+    // (los mapas grandes se agrandan enteros con scale)
+    const E = def.scale || 1;
+    const P = E === 1 ? def.points : def.points.map(([x, y]) => [x * E, y * E]), n = P.length;
     let dense = [];
     for (let i = 0; i < n; i++) {
       const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
@@ -425,7 +594,7 @@
     if (def.start) {
       let bd = Infinity;
       for (let i = 0; i < N; i++) {
-        const d = (xs[i] - def.start[0]) ** 2 + (ys[i] - def.start[1]) ** 2;
+        const d = (xs[i] - def.start[0] * E) ** 2 + (ys[i] - def.start[1] * E) ** 2;
         if (d < bd) { bd = d; startIdx = i; }
       }
     } else {
@@ -440,10 +609,13 @@
     }
     const T = {
       kind: 'track', name: def.name, theme: THEMES[def.theme], themeKey: def.theme, trait: def.trait || null,
+      music: def.music || def.theme,     // el tema musical (las pistas grandes tienen el suyo)
+      size: def.size || 'chico',         // para elegir en el lobby: pistas chicas o grandes
       N, L: cum[N], cum, xs, ys, tx, ty, startIdx, feats: [],
       bounds: { minX: minX - 700, minY: minY - 700, maxX: maxX + 700, maxY: maxY + 700 },
     };
     buildElev(T, def.elev || []);
+    buildTerreno(T, def);
     T.feats = buildFeats(T, def.features || []);
     // hasta dónde llega el borde en cada muestra (las plazas son más anchas)
     T.wmax = new Float32Array(N).fill(WALL);
@@ -454,7 +626,57 @@
         if (d >= 0) T.wmax[i] = Math.max(T.wmax[i], zoneWall(f, d, -1), zoneWall(f, d, 1));
       }
     }
+    buildProps(T);
     return T;
+  }
+
+  // Lo que está parado adentro de lo manejable (faroles, árboles de la plaza):
+  // el servidor lo choca y el cliente lo dibuja en el mismo lugar, así todo lo
+  // que se ve en el camino tiene cuerpo. { k: tipo, x, y, s, r: radio, sc: escala }
+  function buildProps(T) {
+    const out = [];
+    const keyAt = (s) => (T.biome ? T.biomeKeys[T.biome[pointAt(T, s).seg]] : T.themeKey);
+    const put = (s, lat, k, r, sc) => {
+      const p = pointAt(T, s);
+      out.push({ k, x: p.x + p.nx * lat, y: p.y + p.ny * lat, s: ((s % T.L) + T.L) % T.L, r, sc });
+    };
+    for (const f of T.feats) {
+      if (f.t !== 'zone' || (f.k !== 'pueblo' && f.k !== 'plaza')) continue;
+      // faroles en las veredas
+      const paso = f.k === 'plaza' ? 110 : 150;
+      for (let d = paso / 2; d < f.len; d += paso) {
+        if (zoneK(f, d) < 0.7) continue;
+        for (const sg of [-1, 1]) put(f.s0 + d + sg * 40, sg * (zoneRoad(f, d, sg) + 16), 'lamp', 6, 0.8);
+      }
+      // los canteros de la plaza
+      if (f.k === 'plaza') {
+        for (let d = 45; d < f.len; d += 90) {
+          if (zoneK(f, d) < 0.85) continue;
+          const tk = keyAt(f.s0 + d);
+          const tipo = tk === 'duna' ? 'palm' : tk === 'neon' ? 'lamp' : tk === 'hielo' || tk === 'lago' ? 'pine' : 'tree';
+          for (const sg of [-1, 1]) put(f.s0 + d + 45, sg * ((zoneRoad(f, d, sg) + zoneWall(f, d, sg)) / 2 + 2), tipo, tipo === 'lamp' ? 6 : 11, 0.6);
+        }
+      }
+    }
+    // en los mapas grandes, las veredas de la ciudad tienen faroles
+    if (T.terreno && T.biome) {
+      const lejos = { zone: 150, narrow: 150, fork: 150, bridge: 250, water: 450 };
+      const malo = (s) => {
+        const i = pointAt(T, s).seg;
+        if ((T.elev && T.elev[i] > 1) || (T.under && T.under[i])) return true;
+        for (const f of T.feats) {
+          const m = lejos[f.t];
+          if (m && spanAt(T, s, { s0: f.s0 - m, len: f.len + 2 * m }) >= 0) return true;
+        }
+        return false;
+      };
+      for (let s = 40; s < T.L; s += 160) {
+        if (keyAt(s) !== 'neon' || malo(s)) continue;
+        for (const sg of [-1, 1]) put(s, sg * (ROAD + CURB + 22), 'lamp', 6, 0.8);
+      }
+    }
+    out.sort((a, b) => a.s - b.s);
+    T.props = out;
   }
 
   // Bordes [izquierdo, derecho] en ese punto de la vuelta (lugares y desfiladeros)
@@ -492,6 +714,53 @@
       }
     }
   }
+  // ------------------------------------------------------------- el terreno
+  // Las pistas grandes son un mapa: el terreno sube y baja (alt, sólo se ve y
+  // cambia un poco la velocidad: en subida cuesta, en bajada se vuela) y el
+  // paisaje cambia de bioma a lo largo de la vuelta (piso, colores, agarre).
+  // alt: [[at, altura], ...]   biomes: [[at, tema], ...]   (at desde la largada)
+  function buildTerreno(T, def) {
+    const N = T.N, base = T.cum[T.startIdx];
+    const fr = (i) => (((T.cum[i] - base) / T.L) % 1 + 1) % 1;     // fracción desde la largada
+    if (def.alt && def.alt.length) {
+      const K = def.alt.slice().sort((a, b) => a[0] - b[0]);
+      T.alt = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const u = fr(i);
+        // el tramo de claves donde cae (cíclico: después de la última vuelve a la primera)
+        let k = K.length - 1;
+        for (let j = 0; j < K.length; j++) if (K[j][0] <= u) k = j;
+        const a = K[k], b = K[(k + 1) % K.length];
+        let span = b[0] - a[0]; if (span <= 0) span += 1;
+        let d = u - a[0]; if (d < 0) d += 1;
+        T.alt[i] = a[1] + (b[1] - a[1]) * smooth01(d / span);
+      }
+    }
+    if (def.biomes && def.biomes.length) {
+      const K = def.biomes.slice().sort((a, b) => a[0] - b[0]);
+      T.biomeKeys = [...new Set(K.map((x) => x[1]))];
+      T.biome = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        const u = fr(i);
+        let k = K.length - 1;
+        for (let j = 0; j < K.length; j++) if (K[j][0] <= u) k = j;
+        T.biome[i] = T.biomeKeys.indexOf(K[k][1]);
+      }
+    }
+    T.terreno = !!(T.alt || T.biome);
+  }
+  // La altura del terreno y el bioma en ese punto de la vuelta
+  function altAt(T, s) {
+    if (!T.alt) return 0;
+    const i = pointAt(T, s).seg, j = (i + 1) % T.N;
+    const ss = ((s % T.L) + T.L) % T.L, t = Math.min(1, Math.max(0, (ss - T.cum[i]) / (T.cum[i + 1] - T.cum[i] || 1)));
+    return T.alt[i] + (T.alt[j] - T.alt[i]) * t;
+  }
+  function biomeAt(T, s) {
+    if (!T.biome) return T.themeKey;
+    return T.biomeKeys[T.biome[pointAt(T, s).seg]];
+  }
+
   // Altura de la pista en ese punto de la vuelta
   function elevAt(T, s) {
     if (!T.ups || !T.ups.length) return 0;
@@ -564,7 +833,10 @@
         const road = par(f.road != null ? f.road : Z.road), wall = par(f.wall != null ? f.wall : Z.wall);
         out.push(Object.assign({}, Z, {
           grip: f.grip != null ? f.grip : Z.grip,
-          t: 'zone', k, s0, len: f.len || 1200, side: f.side || 1, fall: helado ? 'hielo' : 'agua', splash: 1,
+          t: 'zone', k, s0, len: f.len || 1200, side: f.side || 1,
+          // al costado de una cornisa hay vacío (o lava, en el volcán); en la costa, el mar
+          fall: k === 'cornisa' ? (T.themeKey === 'hardcore' ? 'lava' : 'vacio') : helado ? 'hielo' : 'agua',
+          splash: k === 'cornisa' ? (T.themeKey === 'hardcore' ? 2 : 0) : 1,
           roadL: road[0], roadR: road[1], wallL: wall[0], wallR: wall[1], taper: f.taper || Z.taper || ZONE_TAPER,
         }));
       } else if (f.t === 'loma') {
@@ -844,7 +1116,7 @@
   const api = {
     ROAD, CURB, WALL, STEP, RAMP_LEN, RAMP_H, LAND_LEN, PAD_LEN, JUMP_H, FORK_TAPER, BRIDGE_FUNNEL, NARROW_FUNNEL,
     JUMPS, GAPS, HOLES, SURFACES, BLOCKS, ZONES, ZONE_TAPER, POSTS, ELEV_RAMP, ELEV_GAP,
-    zoneK, zoneRoad, zoneWall, seaAt, elevAt, trackWalls, onRamp,
+    zoneK, zoneRoad, zoneWall, seaAt, elevAt, altAt, biomeAt, trackWalls, onRamp,
     trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt,
     THEMES, TRACK_DEFS, ARENA_DEFS, buildTrack, buildArena,
     project, projectGlobal, pointAt, spanAt, forkHalf, holeGap, hazardAt, smooth01,

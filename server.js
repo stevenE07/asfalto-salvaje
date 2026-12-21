@@ -39,6 +39,8 @@ app.use('/shared', express.static(path.join(__dirname, 'shared'), { setHeaders: 
 let threeDir = path.join(__dirname, 'node_modules', 'three', 'build');
 try { threeDir = path.dirname(require.resolve('three/build/three.module.js')); } catch {}
 app.use('/vendor/three', express.static(threeDir, { maxAge: '7d', immutable: true }));
+// los agregados de three (el sombreado de rincones)
+app.use('/vendor/three-addons', express.static(path.join(threeDir, '..', 'examples', 'jsm'), { maxAge: '7d', immutable: true }));
 // sin caché: así, al recargar, el navegador siempre trae la última versión del juego
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 

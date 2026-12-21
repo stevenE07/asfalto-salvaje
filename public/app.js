@@ -2,7 +2,7 @@
 // El servidor simula; acá se interpolan las instantáneas, se dibuja y se mandan los controles.
 (() => {
   'use strict';
-  const { COLORS, ITEMS, ITEM_LIST, ANTIS, ANTI_LIST, TRAITS, SPEEDS, GRIPS, MODES, PHASES, F, TARGETS, MAX_PLAYERS,
+  const { COLORS, ITEMS, ITEM_LIST, ANTIS, ANTI_LIST, TRAITS, SPEEDS, GRIPS, SIZES, MODES, PHASES, F, TARGETS, MAX_PLAYERS,
     VIEW_W, VIEW_H, VIEW_R, WAVE_R, INTRO_TIME } = window.Common;
   const { ROAD, CURB, WALL, pointAt } = window.Tracks;
   const TRACKS = window.Tracks.TRACK_DEFS.map(window.Tracks.buildTrack);
@@ -184,6 +184,7 @@
     $('modes').innerHTML = Object.entries(MODES).map(([k, v]) => `<button class="ghost ${m.mode === k ? 'sel' : ''}" data-cmd="mode" data-v="${k}" ${cmd ? '' : 'disabled'}>${v.icon} ${v.name}</button>`).join('');
     $('targets').innerHTML = TARGETS.map((t) => `<button class="ghost ${m.target === t ? 'sel' : ''}" data-cmd="target" data-v="${t}" ${cmd ? '' : 'disabled'} style="min-width:58px">${t}</button>`).join('');
     $('speeds').innerHTML = SPEEDS.map((sp) => `<button class="ghost ${m.speed === sp.v ? 'sel' : ''}" data-cmd="speed" data-v="${sp.v}" ${cmd ? '' : 'disabled'}>${sp.icon} ${sp.name}</button>`).join('');
+    $('sizes').innerHTML = SIZES.map((z) => `<button class="ghost ${(m.size || 'todos') === z.v ? 'sel' : ''}" data-cmd="size" data-v="${z.v}" ${cmd ? '' : 'disabled'}>${z.icon} ${z.name}</button>`).join('');
     $('grips').innerHTML = GRIPS.map((gp) => `<button class="ghost ${m.grip === gp.v ? 'sel' : ''}" data-cmd="grip" data-v="${gp.v}" ${cmd ? '' : 'disabled'}>${gp.icon} ${gp.name}</button>`).join('');
     $('modeDesc').textContent = MODES[m.mode].desc;
     const n = m.players.filter((p) => p.kind === 'bot' || p.on).length;
@@ -562,21 +563,36 @@
 
   // ------------------------------------------------------------------ efectos
   function part(o) { if (S.parts.length < 1400) S.parts.push(o); }
+  // Una explosión en 3D: la bola de fuego, el destello, el humo, la onda y la
+  // mancha los dibuja el render (S.fx3d); acá van las lenguas de fuego que
+  // suben, las chispas y los pedazos que vuelan y rebotan.
+  const FX_HEX = { turbo: 'ff8a1a', missile: 'ff4a3a', mine: 'ff3a3a', oil: 'ffb347', shield: '5fe8ff', barrier: 'ff4d4d', smoke: 'c8c8d0', chain: 'd6dde6', magnet: 'b98cff', bumper: 'ff5ca7', grapple: 'ffd34d', anti: '9a5cf6' };
+  // efecto 3D de otro tipo (teletransporte, uso de un poder, agua, vapor, polvo)
+  function fx3(k, x, y, extra) {
+    (S.fx3d || (S.fx3d = [])).push(Object.assign({ k, x, y, t: 0, seed: Math.random() * TAU }, extra));
+    if (S.fx3d.length > 30) S.fx3d.shift();
+  }
   function explosion(x, y, color, big) {
-    const n = big ? 34 : 18;
+    (S.fx3d || (S.fx3d = [])).push({ x, y, big: !!big, t: 0, seed: Math.random() * TAU });
+    if (S.fx3d.length > 30) S.fx3d.shift();
+    const n = big ? 30 : 16;
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, sp = rand(60, big ? 520 : 340);
-      part({ k: 'fire', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.35, 0.8), max: 0.8, size: rand(14, big ? 34 : 24), drag: 3 });
+      const a = Math.random() * TAU, sp = rand(40, big ? 300 : 200);
+      part({ k: 'fire', x, y, z: rand(10, 40), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(60, big ? 320 : 220), g: 120, dragZ: 2, life: rand(0.35, 0.75), max: 0.75, size: rand(12, big ? 30 : 22), drag: 3 });
     }
-    for (let i = 0; i < n * 0.7; i++) {
-      const a = Math.random() * TAU, sp = rand(30, 180);
-      part({ k: 'smoke', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.8, 1.6), max: 1.6, size: rand(18, 38), drag: 1.5, grow: 30 });
+    for (let i = 0; i < (big ? 26 : 12); i++) {
+      const a = Math.random() * TAU, sp = rand(150, 480);
+      part({ k: 'spark', x, y, z: 20, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(100, 420), g: 900, life: rand(0.4, 0.9), max: 0.9, size: 3, drag: 1.5, color: '#ffd27a' });
     }
-    if (big) for (let i = 0; i < 14; i++) {
-      const a = Math.random() * TAU, sp = rand(150, 520);
-      part({ k: 'debris', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.7, 1.3), max: 1.3, size: rand(6, 12), drag: 2, color, rot: Math.random() * TAU, vr: rand(-12, 12) });
+    for (let i = 0; i < n * 0.6; i++) {
+      const a = Math.random() * TAU, sp = rand(30, 140);
+      part({ k: 'smoke', x, y, z: rand(10, 50), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(40, 120), dragZ: 0.8, life: rand(1, 1.9), max: 1.9, size: rand(16, 32), drag: 1.5, grow: 34 });
     }
-    part({ k: 'ring', x, y, vx: 0, vy: 0, life: 0.45, max: 0.45, size: big ? 170 : 110, drag: 0 });
+    // pedazos: del color del auto si fue un auto, si no chapa y tierra
+    for (let i = 0; i < (big ? 18 : 7); i++) {
+      const a = Math.random() * TAU, sp = rand(120, big ? 420 : 260);
+      part({ k: 'debris', x, y, z: 15, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(180, big ? 560 : 380), g: 1100, life: rand(1.1, 2), max: 2, size: rand(5, big ? 12 : 8), drag: 0.6, color: big && i % 3 ? color : null, k2: i % 3 ? null : 'brasa', rot: Math.random() * TAU, vr: rand(-14, 14) });
+    }
   }
   function sparks(x, y, n, color) {
     for (let i = 0; i < n; i++) {
@@ -590,6 +606,16 @@
     switch (e.e) {
       case 'boom': explosion(e.x, e.y, null, false); SFX.boom(); S.shake = Math.max(S.shake, 0.25); break;
       case 'elim':
+        if (e.h) {
+          // se estrelló en el fondo del precipicio: sube una nube de polvo y humo
+          SFX.boom(); SFX.elim(); S.shake = Math.max(S.shake, 0.35);
+          fx3('polvo', e.x, e.y, { big: true, c: 0x8a7a6a });
+          for (let i = 0; i < 26; i++) {
+            const an = Math.random() * TAU, sp = rand(20, 140);
+            part({ k: 'smoke', x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: rand(0.8, 1.6), max: 1.6, size: rand(18, 30), grow: 40, drag: 1.5, color: '#8a7a6a' });
+          }
+          break;
+        }
         explosion(e.x, e.y, e.c, true); SFX.bigBoom(); SFX.elim(); S.shake = Math.max(S.shake, 0.6);
         break;
       case 'spk': sparks(e.x, e.y, e.n, e.c); break;
@@ -597,15 +623,34 @@
       case 'quema':
         // se lo tragó la lava: una columna de fuego donde estaba
         for (let i = 0; i < 30; i++) part({ k: 'fire', x: e.x + rand(-30, 30), y: e.y + rand(-30, 30), vx: rand(-60, 60), vy: rand(-60, 60), life: rand(0.6, 1.3), max: 1.3, size: rand(20, 40), drag: 1 });
+        fx3('columna', e.x, e.y, { k2: 'fuego' });
         break;
       case 'thud': SFX.thud(e.v); if (e.v > 300) S.shake = Math.max(S.shake, e.v / 3000); break;
       case 'bump': SFX.bump(e.v); break;
       case 'pick':
         SFX.pickup();
+        fx3('chispa', e.x, e.y, { k2: 'pick' });
         for (let i = 0; i < 10; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.4, max: 0.4, size: 3, drag: 3, color: pick(['#ffd34d', '#ff7a1a', '#ffffff']) });
         break;
-      case 'wave': S.waves.push({ x: e.x, y: e.y, r: 20, max: WAVE_R, life: 0.45 }); SFX.wave(); S.shake = Math.max(S.shake, 0.35); break;
-      case 'block': sparks(e.x, e.y, 16, '#7ff3ff'); SFX.block(); break;
+      case 'wave': {
+        S.waves.push({ x: e.x, y: e.y, r: 20, max: WAVE_R, life: 0.45 }); SFX.wave(); S.shake = Math.max(S.shake, 0.35);
+        // la onda levanta polvo a su paso
+        const v = WAVE_R / 0.45;
+        for (let i = 0; i < 40; i++) {
+          const a = (i / 40) * TAU + Math.random() * 0.1;
+          part({ k: 'smoke', x: e.x + Math.cos(a) * 30, y: e.y + Math.sin(a) * 30, z: 6, vx: Math.cos(a) * v * rand(0.85, 1), vy: Math.sin(a) * v * rand(0.85, 1), vz: rand(20, 90), dragZ: 2, life: rand(0.5, 0.9), max: 0.9, size: rand(10, 18), grow: 30, drag: 2.6, light: true });
+        }
+        break;
+      }
+      case 'block': sparks(e.x, e.y, 16, '#7ff3ff'); fx3('chispa', e.x, e.y, { k2: 'block', big: true }); SFX.block(); break;
+      case 'usa':
+        // alguien usó un poder: estallido de luz de su color donde está
+        fx3('chispa', e.x, e.y, { k2: e.k });
+        for (let i = 0; i < 12; i++) {
+          const an = Math.random() * TAU;
+          part({ k: 'spark', x: e.x, y: e.y, z: 10, vx: Math.cos(an) * rand(80, 260), vy: Math.sin(an) * rand(80, 260), vz: rand(80, 260), g: 600, life: rand(0.3, 0.6), max: 0.6, size: 3.5, drag: 2.5, color: '#' + (FX_HEX[e.k] || 'ffffff') });
+        }
+        break;
       case 'jump': SFX.jump(); break;
       case 'goal': {
         SFX.goal(); S.shake = Math.max(S.shake, 0.5);
@@ -615,17 +660,27 @@
       }
       case 'kick': SFX.kick(); break;
       case 'swap':
-        // un destello en los dos lugares y una estela entre ellos
-        for (const [x, y] of [[e.ax, e.ay], [e.bx, e.by]]) for (let i = 0; i < 18; i++) part({ k: 'spark', x, y, vx: rand(-220, 220), vy: rand(-220, 220), life: 0.5, max: 0.5, size: 4, drag: 3, color: pick(['#b98cff', '#ffffff', '#3ff0ff']) });
-        for (let k = 0; k <= 12; k++) part({ k: 'spark', x: e.ax + (e.bx - e.ax) * k / 12, y: e.ay + (e.by - e.ay) * k / 12, vx: 0, vy: 0, life: 0.4, max: 0.4, size: 5, drag: 0, color: '#d8b8ff' });
+        // teletransporte: una columna de luz en cada lugar, anillos que se cierran,
+        // un arco de luz que los une y chispas que suben como polvo de estrellas
+        fx3('tele', e.ax, e.ay, { x2: e.bx, y2: e.by });
+        fx3('tele', e.bx, e.by);
+        S.shake = Math.max(S.shake, 0.25);
+        for (const [x, y] of [[e.ax, e.ay], [e.bx, e.by]]) {
+          for (let i = 0; i < 26; i++) {
+            const an = Math.random() * TAU, r = rand(10, 50);
+            part({ k: 'spark', x: x + Math.cos(an) * r, y: y + Math.sin(an) * r, z: rand(0, 30), vx: Math.cos(an) * rand(20, 90), vy: Math.sin(an) * rand(20, 90), vz: rand(120, 380), dragZ: 1.5, life: rand(0.5, 1), max: 1, size: rand(3, 6), drag: 2, color: pick(['#b98cff', '#ffffff', '#3ff0ff']) });
+          }
+        }
         break;
       case 'boing':
         SFX.boing();
+        fx3('chispa', e.x, e.y, { k2: 'boing' });
         for (let i = 0; i < 12; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.35, max: 0.35, size: 4, drag: 3, color: '#ff5ca7' });
         break;
       case 'geiser':
         // el chorro de vapor del sumo: una columna blanca que sale para todos lados
         SFX.erupt(); S.shake = Math.max(S.shake, 0.3);
+        fx3('columna', e.x, e.y, { k2: 'vapor' });
         for (let i = 0; i < 34; i++) {
           const a = Math.random() * TAU, sp = rand(80, 420);
           part({ k: 'smoke', x: e.x + rand(-25, 25), y: e.y + rand(-25, 25), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.7, 1.4), max: 1.4, size: rand(20, 40), grow: 50, drag: 2.5, light: true });
@@ -635,6 +690,7 @@
         break;
       case 'land':
         SFX.land();
+        fx3('polvo', e.x, e.y);
         for (let i = 0; i < 9; i++) part({ k: 'smoke', x: e.x + rand(-16, 16), y: e.y + rand(-16, 16), vx: rand(-90, 90), vy: rand(-90, 90), life: 0.45, max: 0.45, size: 9, grow: 26, drag: 2, light: true });
         break;
       case 'splash': {
@@ -642,6 +698,8 @@
         SFX[e.k ? 'splash' : 'fall']();
         S.shake = Math.max(S.shake, 0.3);
         const gota = e.k === 1 || e.k === 2;
+        if (gota) fx3('agua', e.x, e.y, { k2: e.k === 2 ? 'lava' : 'agua' });
+        else if (e.k === 3) fx3('polvo', e.x, e.y, { big: true, c: 0x7a5532 });
         const color = ['#3a3242', '#8fd7ff', '#ffb03a', '#7a5532'][e.k] || '#3a3242';
         for (let i = 0; i < 22; i++) {
           const an = Math.random() * TAU, sp = rand(40, 260);
@@ -651,10 +709,12 @@
       }
       case 'apick':
         SFX.apick();
+        fx3('chispa', e.x, e.y, { k2: 'apick' });
         for (let i = 0; i < 10; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.4, max: 0.4, size: 3, drag: 3, color: pick(['#b98cff', '#6f3bd6', '#ffffff']) });
         break;
       case 'anti':
         sparks(e.x, e.y, 18, '#b98cff');
+        fx3('chispa', e.x, e.y, { k2: 'anti', big: true });
         if (e.id === S.me.id) S.shake = Math.max(S.shake, 0.3);
         break;
       case 'sfx': if (typeof SFX[e.s] === 'function') SFX[e.s](); break;
@@ -703,9 +763,17 @@
       if (p.life <= 0) { S.parts.splice(i, 1); continue; }
       const k = Math.exp(-(p.drag || 0) * dt);
       p.vx *= k; p.vy *= k; p.x += p.vx * dt; p.y += p.vy * dt;
+      // altura: suben, caen con gravedad y rebotan en el piso
+      if (p.vz != null) {
+        p.vz -= (p.g || 0) * dt;
+        if (p.dragZ) p.vz *= Math.exp(-p.dragZ * dt);
+        p.z += p.vz * dt;
+        if (p.z < 0) { p.z = 0; p.vz *= -0.35; p.vx *= 0.55; p.vy *= 0.55; if (p.vr) p.vr *= 0.5; }
+      }
       if (p.grow) p.size += p.grow * dt;
       if (p.vr) p.rot += p.vr * dt;
     }
+    if (S.fx3d) for (let i = S.fx3d.length - 1; i >= 0; i--) { S.fx3d[i].t += dt; if (S.fx3d[i].t > (S.fx3d[i].k ? 2 : 7)) S.fx3d.splice(i, 1); }
     for (let i = S.waves.length - 1; i >= 0; i--) { const w = S.waves[i]; w.life -= dt; w.r += (w.max / 0.45) * dt; if (w.life <= 0) S.waves.splice(i, 1); }
     for (let i = S.toasts.length - 1; i >= 0; i--) { S.toasts[i].t -= dt; if (S.toasts[i].t <= 0) S.toasts.splice(i, 1); }
     S.shake = Math.max(0, S.shake - dt * 1.6);
@@ -735,7 +803,7 @@
     const m = S.meta, W = S.world;
     let tema = 'menu';
     if (m && m.phase === 'matchover') tema = null;
-    else if (W && (W.phase === 'race' || W.phase === 'intro')) tema = W.game === 'race' || W.game === 'battle' ? 'race' : 'mini';
+    else if (W && (W.phase === 'race' || W.phase === 'intro')) tema = W.game === 'race' ? W.map.music || W.map.themeKey || 'race' : W.game === 'battle' ? 'race' : 'mini';   // cada pista con su tema
     SFX.music(tema);
   }
 
@@ -858,7 +926,15 @@
       for (let y = b.minY; y < b.maxY; y += cell) {
         if (rnd() < 0.4) continue;
         const px = x + rnd() * cell, py = y + rnd() * cell;
-        const type = types[Math.floor(rnd() * types.length)];
+        // en los mapas grandes, lo que crece depende del bioma de la parte más cercana
+        let tipos = types;
+        if (T.biome) {
+          let bi = 0, bd = Infinity;
+          for (let i = 0; i < T.N; i += 3) { const d = (px - T.xs[i]) ** 2 + (py - T.ys[i]) ** 2; if (d < bd) { bd = d; bi = i; } }
+          tipos = window.Tracks.THEMES[T.biomeKeys[T.biome[bi]]].decor;
+        }
+        const r0 = rnd();
+        const type = tipos[Math.floor(r0 * tipos.length)];
         const s = 0.7 + rnd() * 0.6;
         const extra = (type === 'building' ? 110 * s : 45 * s) + 20;
         // (en las plazas y explanadas el borde está más lejos que la pared común)
@@ -868,6 +944,15 @@
           if ((px - T.xs[i]) ** 2 + (py - T.ys[i]) ** 2 < w * w) { cerca = true; break; }
         }
         if (cerca) continue;
+        // en los mapas grandes, lo de cerca lo arma cada lugar; acá sólo lo de lejos, en manchas
+        if (T.terreno) {
+          let lejos = true;
+          for (let i = 0; i < T.N; i += 4) if ((px - T.xs[i]) ** 2 + (py - T.ys[i]) ** 2 < 1000 * 1000) { lejos = false; break; }
+          if (!lejos) continue;
+          const mx = Math.floor(px / 1100), my = Math.floor(py / 1100);
+          const mancha = Math.abs(Math.sin(mx * 12.9898 + my * 78.233) * 43758.5453) % 1;
+          if (mancha < 0.5) continue;
+        }
         if (window.Tracks.sceneryAt(T, px, py, 60)) continue;   // nada de árboles adentro del río
         list.push({ x: px, y: py, type, s, r: rnd() * TAU, c: Math.floor(rnd() * 3) });
       }
@@ -957,8 +1042,11 @@
       if (efectos.length) {
         const fs2 = clamp(Math.round(fs * 1.25), 15, 24), salto = Math.abs(Math.sin(time * 6)) * 4;
         ctx.font = `${fs2}px system-ui`;
+        // si tiene poder o anti-poder, sus carteles flotan arriba del auto: los efectos van más arriba todavía
+        let techo = y - fs - 6;
+        if (c.item || c.anti) { const pb = R.project(c.x, c.y, 118 + 24 + (c.z || 0)); techo = Math.min(techo, pb[1] - 6); }
         efectos.forEach((a, k) => {
-          const ex = sx + (k - (efectos.length - 1) / 2) * (fs2 + 6), ey = y - fs - 6 - salto;
+          const ex = sx + (k - (efectos.length - 1) / 2) * (fs2 + 6), ey = techo - salto;
           ctx.fillStyle = a.col; ctx.beginPath(); ctx.arc(ex, ey - fs2 * 0.35, fs2 * 0.68, 0, TAU); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.fillText(a.icon, ex, ey);
         });
@@ -1047,13 +1135,23 @@
   }
 
   // Manchas fijas: el barro no parpadea, se queda pegado hasta que se va el
-  // efecto. Es barro de verdad: tapa del todo, no se ve a través.
+  // efecto. Se dibuja aparte y se pega semitransparente: molesta, pero se
+  // alcanza a ver la pista detrás.
   const MUD = (() => {
     const r = seeded(20260127), a = [];
     for (let i = 0; i < 22; i++) a.push([r(), r(), 0.05 + r() * 0.07, r() * TAU, 0.55 + r() * 0.8, r()]);
     return a;
   })();
+  const MUD_ALPHA = 0.72;           // cuánto tapa el barro (1 = no se ve nada)
+  let mudCv = null;
   function drawMud(w, h) {
+    if (!mudCv || mudCv.width !== Math.round(w) || mudCv.height !== Math.round(h)) {
+      mudCv = document.createElement('canvas'); mudCv.width = Math.round(w); mudCv.height = Math.round(h);
+      pintarBarro(mudCv.getContext('2d'), w, h);
+    }
+    ctx.save(); ctx.globalAlpha *= MUD_ALPHA; ctx.drawImage(mudCv, 0, 0, w, h); ctx.restore();
+  }
+  function pintarBarro(ctx, w, h) {
     ctx.save();
     for (const [bx, by, br, rot, sq, tn] of MUD) {
       ctx.fillStyle = `rgb(${52 + Math.round(tn * 30)},${34 + Math.round(tn * 20)},${16 + Math.round(tn * 8)})`;
@@ -1534,5 +1632,5 @@
   net.connect();
   requestAnimationFrame(frame);
 
-  window.__AS = { S };
+  window.__AS = { S, genDecor };
 })();
