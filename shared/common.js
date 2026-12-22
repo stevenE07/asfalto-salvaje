@@ -37,8 +37,10 @@
     mud: { icon: '🪣', name: 'Barrazo', desc: 'les ensucia el parabrisas', sfx: 'antiMud', time: 4 },
     choke: { icon: '🐌', name: 'Ahogo', desc: 'les ahoga el motor', sfx: 'antiChoke', time: 4 },
     fog: { icon: '🌫️', name: 'Niebla', desc: 'les tapa todo con niebla', sfx: 'antiFog', time: 5 },
+    // durante el espejo, si tirás un anti-poder te rebota a vos
+    espejo: { icon: '🪞', name: 'Espejo', desc: 'les pone un espejo: el anti que tiren les rebota', sfx: 'antiEspejo', time: 6 },
   };
-  const ANTI_LIST = ['', 'invert', 'mud', 'choke', 'fog'];
+  const ANTI_LIST = ['', 'invert', 'mud', 'choke', 'fog', 'espejo'];
 
   // Lo que hace distinta a cada pista, más allá de su forma
   const TRAITS = {
@@ -55,6 +57,7 @@
   const SIZES = [
     { v: 'chico', name: 'Chicas', icon: '🏁' },
     { v: 'grande', name: 'Grandes', icon: '🗺️' },
+    { v: 'mega', name: 'Mega', icon: '🏔️' },
     { v: 'todos', name: 'Todas', icon: '🎲' },
   ];
   const SPEEDS = [
@@ -107,7 +110,7 @@
   const F = {
     ALIVE: 1, SPIN: 2, SHIELD: 4, TURBO: 8, OFFROAD: 16, SKID: 32, WARN: 64, FLASH: 128, SHIELD_LOW: 256, BRAKE: 512,
     INV: 1024, MUD: 2048, CHOKE: 4096, HOOK: 8192, AIR: 16384, SMOKE: 32768, FOG: 65536,
-    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288, FALL: 1048576,
+    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288, FALL: 1048576, ESPEJO: 2097152,
   };
 
   const api = {

@@ -580,6 +580,7 @@ const GAP_STYLE = {
   canon: { bank: '#b07040', fill: '#6a4428', deep: '#8a6040', deck: '#8a5a30', deck2: '#7a4e28', post: '#5b3b1c', towers: true },
   fiordo: { agua: true, bank: '#eef6fb', fill: '#2b6390', deep: '#163f63', deck: '#7a5533', deck2: '#6a4a2b', post: '#4a3220', pilings: true },
   abismo: { bank: '#4a3028', fill: '#3a3440', deep: '#5c5868', deck: '#5b5f66', deck2: '#4b4f56', post: '#f2c230', towers: true },
+  colgante: { agua: true, bank: '#a0683c', fill: '#3d8fd6', deep: '#2468a8', deck: '#8a5a30', deck2: '#7a4e28', post: '#5b3b1c', towers: true },
 };
 // Puentes comunes por donde la ruta cruza el cauce en otra parte de la vuelta
 const DECK = { valle: '#a19a8c', duna: '#b39d80', hielo: '#a9b4bf', neon: '#3b3550', hardcore: '#4a4448', lago: '#a9b4bf' };
@@ -769,8 +770,13 @@ function buildBridge(T, f, root, th) {
   const st = GAP_STYLE[f.k] || GAP_STYLE.canon;
   const inner = { s0: f.s0 + BRIDGE_FUNNEL, len: f.len - 2 * BRIDGE_FUNNEL };
   const dentro = (i) => spanAt(T, T.cum[i], inner) >= 0;
-  bandGroup(f.band, st, root);
-  root.add(ribbon(T, -(WALL + 10), WALL + 10, Y_FILL, st.fill, dentro));
+  // (con relieve, alrededor está el terreno de verdad: abajo del tramo angosto,
+  // hundido, el agua o el vacío; el terreno ahí se hunde todavía más)
+  const yFondo = T.relieve ? -30 : Y_FILL;
+  if (!T.relieve) {
+    bandGroup(f.band, st, root);
+    root.add(ribbon(T, -(WALL + 10), WALL + 10, Y_FILL, st.fill, dentro));
+  }
   // el tablero: tablones de dos tonos y vigas en los bordes
   root.add(ribbon(T, -f.w, f.w, 1.0, st.deck, (i) => dentro(i) && i % 2 === 0));
   root.add(ribbon(T, -f.w, f.w, 1.0, st.deck2, (i) => dentro(i) && i % 2 === 1));
@@ -780,7 +786,7 @@ function buildBridge(T, f, root, th) {
   const S = Solid();
   for (let s = inner.s0; s < inner.s0 + inner.len - 0.1; s += 20) {
     const e = Math.min(inner.s0 + inner.len, s + 20);
-    for (const sg of [-1, 1]) S.quad(tp(T, s, sg * f.w, 2.2), tp(T, e, sg * f.w, 2.2), tp(T, e, sg * f.w, Y_FILL), tp(T, s, sg * f.w, Y_FILL), st.post);
+    for (const sg of [-1, 1]) S.quad(tp(T, s, sg * f.w, 2.2), tp(T, e, sg * f.w, 2.2), tp(T, e, sg * f.w, yFondo), tp(T, s, sg * f.w, yFondo), st.post);
   }
   root.add(S.build());
   const list = [];
@@ -1189,12 +1195,24 @@ function buildZone(T, f, root, th) {
     root.add(ribbonFn(T, (i) => -rdL(i) - 4, (i) => -rdL(i), 3.3, '#9a958c', inSpan));
   };
   // casas pegadas al borde, con techo a dos aguas o terraza con ventanas
+  // (con relieve, el pueblo sigue para los costados: las calles que salen cortan
+  // la fila de casas; se eligen acá y las usa también el resto del pueblo)
+  if (T.relieve && (f.k === 'pueblo' || f.k === 'plaza')) {
+    f._calles = {};
+    for (const sg of [-1, 1]) {
+      const cs = [];
+      let d = 140 + rnd() * 80;
+      while (d < f.len - 120) { if (zoneK(f, d) >= 0.8) cs.push(d); d += 300 + rnd() * 160; }
+      f._calles[sg] = cs;
+    }
+  }
   const casas = (kMin) => {
     const L = ZONE_LOOK.pueblo, pal = L.houses[tk] || L.houses.valle, roof = L.roof[tk];
     for (const sg of [-1, 1]) {
       let d = 30 + rnd() * 30;
       while (d < f.len - 40) {
         const A = 70 + rnd() * 40, dm = d + A / 2;
+        if (f._calles && f._calles[sg].some((c) => Math.abs(dm - c) < 34 + A / 2 + 4)) { d += A + 8; continue; }
         if (zoneK(f, dm) > kMin) {
           const w = W(dm, sg), dep = 70 + rnd() * 30, h = 34 + rnd() * 22;
           const p = pointAt(T, sOf(dm)), lat = sg * (w + 6 + dep / 2);
@@ -1313,11 +1331,21 @@ function buildZone(T, f, root, th) {
     // la calle va por el borde: de los dos lados, el borde rayado y el vacío
     const L = ZONE_LOOK.cornisa, abismo = L.abismo[tk] || '#101014', roca = L.roca[tk] || '#6e6a5e';
     const lava = tk === 'hardcore' && !T.terreno, brilla = lava || tk === 'neon';
-    const borde = (i) => f.edge * kk(i) + (WALL + 10) * (1 - kk(i));
-    root.add(ribbonFn(T, (i) => -borde(i), (i) => borde(i), 1.1, th.road, inSpan));
+    // (va por la ladera: del lado alto, en vez de precipicio, la pared de roca cortada)
+    const alto = (sg) => !f.both && sg !== f.side;
+    const bordeL = (sg) => (i) => (alto(sg) ? window.Tracks.ROCA_CORTE : f.edge) * kk(i) + (WALL + 10) * (1 - kk(i));
+    root.add(ribbonFn(T, (i) => -bordeL(-1)(i), (i) => bordeL(1)(i), 1.1, th.road, inSpan));
     for (const sg of [-1, 1]) {
       const de = (fn) => (sg > 0 ? fn : (i) => -fn(i));
       const par = (a, b) => (sg > 0 ? [a, b] : [de(b), de(a)]);
+      const borde = bordeL(sg);
+      if (alto(sg)) {
+        // al pie de la pared: la cuneta de piedra y unas rocas que se cayeron
+        const [q0, q1] = par((i) => borde(i) - 16, (i) => borde(i) + 4);
+        root.add(ribbonFn(T, q0, q1, 1.25, roca, fuerte));
+        walk(140, 0.5, (s) => { const r = 8 + rnd() * 14; sphs.push(at(T, s, sg * (window.Tracks.ROCA_CORTE + 6 + rnd() * 16), r * 0.4, { sx: r, sy: r * 0.7, sz: r, c: 0x8a8478 })); });
+        continue;
+      }
       // el filo de roca y, más allá, el fondo del precipicio
       const [r0, r1] = par((i) => borde(i), (i) => borde(i) + 30);
       root.add(ribbonFn(T, r0, r1, 1.25, roca, fuerte));
@@ -1560,6 +1588,7 @@ function buildHazards(T, root, th0) {
 function trackCuts(T) {
   const gap = new Uint8Array(T.N), deck = new Uint8Array(T.N);
   for (const f of T.feats || []) {
+    if (f.t === 'levadizo') { for (let i = 0; i < T.N; i++) if (spanAt(T, T.cum[i], f) >= 0) gap[i] = 1; continue; }
     if (f.t !== 'water' && f.t !== 'bridge') continue;
     const hueco = f.t === 'water' ? f : { s0: f.s0 + BRIDGE_FUNNEL, len: f.len - 2 * BRIDGE_FUNNEL };
     const propio = { s0: f.s0 - 700, len: f.len + 1400 };
@@ -1598,6 +1627,16 @@ function islandMesh(T, f, color, h, inset) {
 let TER = null;
 function hT(x, z) {
   if (!TER) return 0;
+  // (arriba de un viaducto, la altura es la del tablero, no la del fondo)
+  if (TER.deck) {
+    const ix = Math.round((x - TER.x0) / TER.cell), iz = Math.round((z - TER.z0) / TER.cell);
+    if (ix >= 0 && iz >= 0 && ix < TER.nx && iz < TER.nz) { const d = TER.deck[iz * TER.nx + ix]; if (d === d) return d; }
+  }
+  return hTerreno(x, z);
+}
+// la altura del suelo, sin puentes (para los pilares y el agua de abajo)
+function hTerreno(x, z) {
+  if (!TER) return 0;
   const fx = (x - TER.x0) / TER.cell, fz = (z - TER.z0) / TER.cell;
   if (!(fx >= 0 && fz >= 0 && fx < TER.nx - 1 && fz < TER.nz - 1)) return 0;
   const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, n = TER.nx, H = TER.h;
@@ -1626,6 +1665,8 @@ function vnoise(x, z, s) {
 // cuánto relieve tiene cada bioma lejos de la calle, y de qué color es la roca
 const RELIEVE = { hielo: 320, hardcore: 190, duna: 130, valle: 90, lago: 40, neon: 0 };
 const ROCA = { hielo: '#8f9aa6', hardcore: '#3a2a26', duna: '#a4653a', valle: '#7c7466', lago: '#8f9aa6', neon: '#2a2440' };
+const ROCA_LISTA = Object.values(ROCA), ROCA_KEYS = Object.keys(ROCA);
+const ROCA_IDX = (k) => ROCA_KEYS.indexOf(k) + 1 || 4;
 function detailTexture() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
@@ -1643,7 +1684,8 @@ function detailTexture() {
   return t;
 }
 function buildTerrain(T) {
-  const TR = window.Tracks, TH = TR.THEMES, b = T.bounds, cell = 70, margin = 1700;
+  // (con mundo, el terreno sigue bastante más allá: las montañas del fondo)
+  const TR = window.Tracks, TH = TR.THEMES, b = T.bounds, cell = 70, margin = T.mundo ? 3400 : 1700;
   const x0 = b.minX - margin, z0 = b.minY - margin;
   const nx = Math.ceil((b.maxX - b.minX + 2 * margin) / cell) + 1, nz = Math.ceil((b.maxY - b.minY + 2 * margin) / cell) + 1;
   const N = T.N, alt = T.alt || new Float32Array(N);
@@ -1674,10 +1716,11 @@ function buildTerrain(T) {
     return [bi, Math.sqrt(bd)];
   };
   // dónde la calle va por una cornisa: al costado, un precipicio
-  const corn = new Float32Array(N);
+  // (y si va por la ladera, de qué lado está el vacío: del otro, la pared de roca)
+  const corn = new Float32Array(N), cornLado = new Int8Array(N);
   for (const f of T.feats || []) {
     if (f.t !== 'zone' || f.k !== 'cornisa') continue;
-    for (let i = 0; i < N; i++) { const d = spanAt(T, T.cum[i], f); if (d >= 0 && zoneK(f, d) > 0.5) corn[i] = f.edge; }
+    for (let i = 0; i < N; i++) { const d = spanAt(T, T.cum[i], f); if (d >= 0 && zoneK(f, d) > 0.5) { corn[i] = f.edge; cornLado[i] = f.both ? 0 : f.side; } }
   }
   // y dónde va encajonada entre rocas: a los costados se levantan paredes
   const caja = new Float32Array(N);
@@ -1694,11 +1737,21 @@ function buildTerrain(T) {
     for (let k = -30; k <= 30; k += 3) c.add(gcol[(i + k + N) % N]);
     gmix.push(c.multiplyScalar(1 / 21));
   }
-  const cauces = (T.feats || []).filter((f) => f.band).map((f) => f.band);
+  const cauces = (T.relieve ? [] : (T.feats || []).filter((f) => f.band)).map((f) => f.band);
+  // (con relieve, los puentes y viaductos van en el aire: abajo queda el terreno
+  // como es —la quebrada, el cañón, el canal— y la calle se apoya en el tablero)
+  // (enPuente 2: el tramo angosto de un puente, donde abajo hay agua o vacío)
+  const enPuente = new Uint8Array(N);
+  if (T.relieve) for (const f of T.feats || []) {
+    if (f.t !== 'bridge' && f.t !== 'viaducto' && f.t !== 'levadizo') continue;
+    const angosto = f.t === 'bridge' ? { s0: f.s0 + BRIDGE_FUNNEL - 20, len: f.len - 2 * BRIDGE_FUNNEL + 40 } : null;
+    for (let i = 0; i < N; i++) if (spanAt(T, T.cum[i], f) >= 0) enPuente[i] = angosto && spanAt(T, T.cum[i], angosto) >= 0 ? 2 : 1;
+  }
   // muestras salteadas para la altura lejos de la calle
   const ci = [];
   for (let i = 0; i < N; i += 6) ci.push(i);
-  const H = new Float32Array(nx * nz), near = new Int32Array(nx * nz);
+  const H = new Float32Array(nx * nz), near = new Int32Array(nx * nz), rocaV = new Uint8Array(nx * nz);
+  const minas = T.relieve ? (T.mundo || []).filter((m) => m.t === 'mina') : [];
   const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
   const c = new THREE.Color(), roca = new THREE.Color(), nieve = new THREE.Color('#f4f8fb');
   for (let iz = 0; iz < nz; iz++) {
@@ -1707,20 +1760,35 @@ function buildTerrain(T) {
       const [i, dm] = cerca(x, z);
       const a = alt[i], key = keyOf(i), R0 = (T.wmax ? T.wmax[i] : WALL) + 90;
       let sw = 0, sh = 0;
-      for (const k of ci) {
+      if (T.relieve) { sw = 1; sh = TR.baseAlto(T, x, z); }
+      else for (const k of ci) {
         const d2 = (T.xs[k] - x) ** 2 + (T.ys[k] - z) ** 2;
         const w = 1 / Math.pow(d2 + 250000, 1.5);
         sw += w; sh += w * alt[k];
       }
-      const t = smooth01((dm - R0) / 650);
-      const amp = RELIEVE[key] == null ? 90 : RELIEVE[key];
+      // (con mundo, la ladera arranca más suave desde la calle: si no, la montaña es una pared)
+      // (con relieve, la calle va cortada en la ladera: a los pocos metros ya manda el
+      // terreno, que sube de un lado y baja del otro; así se ven las serpentinas)
+      const t = enPuente[i] ? 1 : T.relieve ? smooth01((dm - (T.wmax ? T.wmax[i] : WALL) - 15) / 90) : smooth01((dm - R0) / (T.mundo ? 1100 : 650));
+      const amp = T.relieve ? 70 : RELIEVE[key] == null ? 90 : RELIEVE[key];
       const cer = vnoise(x / 950, z / 950, 3) * 0.65 + vnoise(x / 360, z / 360, 9) * 0.35;
-      let h = a * (1 - t) + (sh / sw + (cer - 0.3) * amp) * t;
-      if (corn[i] && dm > corn[i] + 50) {
+      // lejos de la calle manda el mundo: montañas, mesetas, el cañón, el lago, el mar
+      let lejos = sh / sw + (cer - 0.3) * amp, cavado = 0;
+      if (T.mundo) { const sin = lejos + TR.mundoSuma(T, x, z); lejos = TR.mundoCava(T, x, z, sin); cavado = (sin - lejos) * t; }
+      let h = a * (1 - t) + lejos * t;
+      if (enPuente[i] && dm < WALL + 60) h = Math.min(h, a - (enPuente[i] === 2 ? 110 : 14));    // (que el suelo no asome por el tablero)
+      // la ladera: del lado alto de la cornisa, la roca cortada a pique
+      const lat = (x - T.xs[i]) * -T.ty[i] + (z - T.ys[i]) * T.tx[i];
+      if (corn[i] && cornLado[i] && lat * cornLado[i] < 0) {
+        h = Math.max(h, a + 300 * smooth01((dm - TR.ROCA_CORTE - 4) / 130), lejos);
+      } else if (corn[i] && dm > corn[i] + 50) {
         // el precipicio: cae de golpe y más allá vuelve a subir el terreno
-        const hondo = a - 360 * smooth01((dm - corn[i] - 50) / 110);
-        const vuelve = smooth01((dm - (WALL + 440)) / 320);
-        h = hondo * (1 - vuelve) + Math.max(h, hondo) * vuelve;
+        // (con mundo, del lado del vacío la ladera sigue bajando hasta el valle: una
+        // barranca ancha, no un pozo con paredes)
+        // (con relieve, el borde cae y enseguida sigue la ladera de verdad)
+        const hondo = a - (T.relieve ? 260 : 360) * smooth01((dm - corn[i] - 50) / 110);
+        const vuelve = T.relieve ? smooth01((dm - (corn[i] + 230)) / 260) : T.mundo ? smooth01((dm - (WALL + 700)) / 1100) : smooth01((dm - (WALL + 440)) / 320);
+        h = T.relieve ? Math.min(h, hondo) * (1 - vuelve) + h * vuelve : hondo * (1 - vuelve) + Math.max(T.mundo ? Math.min(h, a - 120) : h, hondo) * vuelve;
       }
       if (caja[i] && dm > caja[i]) h = Math.max(h, a + 330 * smooth01((dm - caja[i]) / 170));
       // (sólo afuera de la calle: donde la cruza por un puente, la calle sigue a su altura)
@@ -1736,14 +1804,48 @@ function buildTerrain(T) {
         if (adentro > -150) { h -= 150 * smooth01((adentro + 150) / 140) * smooth01((dm - (T.wmax ? T.wmax[i] : WALL) - 30) / 260); break; }
       }
       const borde = Math.min(ix, iz, nx - 1 - ix, nz - 1 - iz) * cell;
-      h *= smooth01(borde / 1300);
+      h *= smooth01(borde / (T.mundo ? 500 : 1300));     // (con mundo, que las montañas lleguen hasta el fondo)
       H[v] = h; near[v] = dm < 4000 ? i : -1;
       // color: el del bioma; roca en los barrancos y en lo alto, nieve en las cumbres
       c.copy(gmix[i]);
       roca.set(ROCA[key] || '#7c7466');
-      if (h < a - 30) {
+      if (T.relieve) {
+        // la montaña entera: pasto abajo, bosque y roca en lo empinado (lo pinta
+        // la pasada de la pendiente), nieve de cierta altura para arriba; donde se
+        // cortó la ladera para la calle, roca viva; donde se rellenó, tierra
+        const nv = T.relieve.nieve || 640;
+        if (h > nv) c.lerp(nieve, clamp((h - nv) / 220, 0, 1));
+        if (dm < 520 && h > a + 20) c.lerp(roca, clamp((h - a - 20) / 90, 0, 0.9) * (1 - smooth01((dm - 380) / 140)));
+        else if (dm < 520 && h < a - 25) c.lerp(new THREE.Color('#7a6650'), clamp((a - h - 25) / 120, 0, 0.6) * (1 - smooth01((dm - 380) / 140)));
+        rocaV[v] = ROCA_IDX(key);
+        // las mesetas del desierto: roca rojiza a estratos
+        if (key === 'duna' && T.mundo) {
+          const suma = TR.mundoSuma(T, x, z) * t;
+          if (suma > 25) { c.lerp(roca, clamp(suma / 200, 0, 0.55)); c.multiplyScalar(0.84 + 0.16 * Math.sin(h / 16)); }
+        }
+        // lo que cavó el río (y el tajo de la mina): paredes de roca a franjas
+        if (cavado > 30) { c.lerp(roca, clamp(cavado / 160, 0, 0.88)); c.multiplyScalar(0.8 + 0.2 * Math.sin(h / 14)); }
+        // la mina: los bancos de dos colores y los taludes oscuros (para que se lea el embudo)
+        for (const mn of minas) {
+          const d = Math.hypot(x - mn.x, z - mn.y);
+          if (d >= mn.r) continue;
+          const n = mn.esc || 6, k = (1 - d / mn.r) * n, piso = Math.floor(k);
+          c.set(piso % 2 ? '#a8704a' : '#c89060');
+          if ((k - piso) * 3 < 1) c.multiplyScalar(0.62);
+        }
+      } else if (h < a - 30) {
         const k = clamp((a - h) / 220, 0, 1);
         c.lerp(roca, k).multiplyScalar(1 - 0.55 * clamp((a - h) / 360, 0, 1));
+      } else if (T.mundo) {
+        // una montaña de verdad: abajo sigue el pasto (o la arena), la roca sale
+        // donde es empinado (más abajo) y la nieve, de cierta altura para arriba
+        const nieveDesde = key === 'hielo' || key === 'lago' ? 420 : key === 'valle' ? 820 : Infinity;
+        if (h > nieveDesde) c.lerp(nieve, clamp((h - nieveDesde) / 160, 0, 1));
+        // las mesetas y paredes del desierto: estratos de colores
+        if ((key === 'duna' || key === 'hardcore') && h > a + 30) c.multiplyScalar(0.86 + 0.14 * Math.sin(h / 17));
+        rocaV[v] = ROCA_IDX(key);
+        // lo que cavó el río: paredes y fondo de roca, a franjas
+        if (cavado > 30) { c.lerp(roca, clamp(cavado / 180, 0, 0.85)); c.multiplyScalar(0.82 + 0.18 * Math.sin(h / 15)); }
       } else if (h > a + 70) {
         c.lerp(roca, clamp((h - a - 70) / 220, 0, 0.75));
         if (key === 'hielo' || key === 'lago') c.lerp(nieve, clamp((h - a - 120) / 160, 0, 1));
@@ -1751,6 +1853,22 @@ function buildTerrain(T) {
       pos[v * 3] = x; pos[v * 3 + 1] = Y_GROUND - 3 + h; pos[v * 3 + 2] = z;
       col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
       uv[v * 2] = x / 340; uv[v * 2 + 1] = z / 340;
+    }
+  }
+  // donde la ladera es empinada asoma la roca (y no se queda la nieve)
+  if (T.mundo) {
+    const rc = new THREE.Color(), cc = new THREE.Color();
+    for (let iz = 1; iz < nz - 1; iz++) {
+      for (let ix = 1; ix < nx - 1; ix++) {
+        const v = iz * nx + ix;
+        if (!rocaV[v]) continue;
+        const gx = (H[v + 1] - H[v - 1]) / (2 * cell), gz = (H[v + nx] - H[v - nx]) / (2 * cell);
+        const k = clamp((Math.hypot(gx, gz) - 0.55) / 0.6, 0, 0.85);
+        if (k <= 0) continue;
+        rc.set(ROCA_LISTA[rocaV[v] - 1]);
+        cc.setRGB(col[v * 3], col[v * 3 + 1], col[v * 3 + 2]).lerp(rc, k);
+        col[v * 3] = cc.r; col[v * 3 + 1] = cc.g; col[v * 3 + 2] = cc.b;
+      }
     }
   }
   const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
@@ -1770,7 +1888,23 @@ function buildTerrain(T) {
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, lam({ vertexColors: true, map: detailTexture() }));
   m.matrixAutoUpdate = false;
-  TER = { x0, z0, cell, nx, nz, h: H, near, T, mesh: m };
+  // el tablero de los puentes: a esa altura se apoya todo lo que va arriba
+  let deck = null;
+  if (enPuente.some((v) => v)) {
+    deck = new Float32Array(nx * nz).fill(NaN);
+    const R = WALL + 25, rc = Math.ceil(R / cell);
+    for (let i = 0; i < N; i++) {
+      if (!enPuente[i]) continue;
+      const cx = Math.round((T.xs[i] - x0) / cell), cz = Math.round((T.ys[i] - z0) / cell);
+      for (let jz = cz - rc; jz <= cz + rc; jz++) for (let jx = cx - rc; jx <= cx + rc; jx++) {
+        if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) continue;
+        if ((x0 + jx * cell - T.xs[i]) ** 2 + (z0 + jz * cell - T.ys[i]) ** 2 > R * R) continue;
+        const v = jz * nx + jx;
+        if (!(deck[v] >= alt[i])) deck[v] = alt[i];
+      }
+    }
+  }
+  TER = { x0, z0, cell, nx, nz, h: H, near, T, mesh: m, deck };
   return m;
 }
 // Apoya en el terreno todo lo que ya está armado: las cintas y sólidos (que
@@ -1847,12 +1981,15 @@ function vaciarBolsa(bolsa, root, basic) {
 function buildLugares(T, root, Z, gap, deck, alto) {
   const TR = window.Tracks, N = T.N, keyOf = (i) => T.biomeKeys ? T.biomeKeys[T.biome[i]] : T.themeKey;
   const rnd = rng(T.N * 7 + 3);
+  // (en una ciudad, lo "hardcore" es la zona de fábricas, no un volcán)
+  const esCiudad = (T.mundo || []).some((f) => f.t === 'ciudad');
+  const mar = T.relieve && (T.mundo || []).some((f) => f.t === 'mar');
   // dónde no va nada de esto: lugares (pueblo, túnel, cornisa...), cauces,
   // desfiladeros, puentes, y arriba o abajo de la autopista
   const prohib = new Uint8Array(N);
   for (let i = 0; i < N; i++) if (gap[i] || Z.en[i] || alto(i) || (T.under && T.under[i])) prohib[i] = 1;
   for (const f of T.feats || []) {
-    if (f.t !== 'narrow' && f.t !== 'bridge' && f.t !== 'fork' && f.t !== 'water') continue;
+    if (f.t !== 'narrow' && f.t !== 'bridge' && f.t !== 'fork' && f.t !== 'water' && f.t !== 'viaducto' && f.t !== 'levadizo') continue;
     for (let i = 0; i < N; i++) if (spanAt(T, T.cum[i], { s0: f.s0 - 120, len: f.len + 240 }) >= 0) prohib[i] = 1;
   }
   const segDe = (s) => pointAt(T, s).seg;
@@ -1887,7 +2024,7 @@ function buildLugares(T, root, Z, gap, deck, alto) {
     if (gap[i] || Z.en[i] || Z.en[(i + 2) % N]) continue;
     const key = keyOf(i), s = T.cum[i], s2 = s + 40;
     let narrowOrBridge = false;
-    for (const f of T.feats || []) if ((f.t === 'narrow' || f.t === 'bridge') && spanAt(T, s, f) >= 0) narrowOrBridge = true;
+    for (const f of T.feats || []) if ((f.t === 'narrow' || f.t === 'bridge' || f.t === 'viaducto' || f.t === 'levadizo') && spanAt(T, s, f) >= 0) narrowOrBridge = true;
     if (narrowOrBridge || puenteAbierto(T, i) || puenteAbierto(T, (i + 1) % N)) continue;   // (puente sin baranda)
     for (const sg of [-1, 1]) {
       const lat = sg * (WALL + 8);
@@ -1895,6 +2032,11 @@ function buildLugares(T, root, Z, gap, deck, alto) {
         // barrera de hormigón (también arriba de la autopista)
         tramo(s, s2, lat, 11, 22, 16, 0x9a9aa2, boxes);
         if (i % 6 === 0) tramo(s, s + 14, lat, 18, 4, 17, 0xf2c230, glow);
+      } else if (T.relieve && (!esCiudad || key === 'valle') && key !== 'hielo' && T.alt[i] >= 90) {
+        // camino de montaña: guardarraíl de chapa sobre postes
+        const p = P(s, lat);
+        boxes.push({ x: p.x, y: 10, z: p.z, sx: 6, sy: 20, sz: 6, c: 0x6a6e76 });
+        tramo(s, s2, lat - sg * 3, 15, 8, 3, 0xc4c8d0, boxes);
       } else if (key === 'neon') {
         // la vereda termina en las fachadas: acá, sólo un cantero bajo
         tramo(s, s2, lat, 5, 10, 14, 0x4a4558, boxes);
@@ -1943,8 +2085,41 @@ function buildLugares(T, root, Z, gap, deck, alto) {
       if (L1 < L0 + 120) continue;
       const lat = (l) => sg * l;
       const lo = (a, b) => (sg > 0 ? [a, b] : [-b, -a]);
+      // del lado del mar no hay manzanas: la rambla, con palmeras, bancos y la baranda
+      const pm = P((sA + sB) / 2, lat(WALL + 380));
+      if (mar && TR.mundoAlto(T, pm.x, pm.z) < -10) {
+        rail(T, sA, sB, () => lat(WALL + 150), 16, 5, [0xd8d4cc, 0xc8c4bc], boxes, 30);
+        parcela(T, sA, sB, ...lo(WALL + 10, WALL + 150), 2.2, '#9a8e7a', bolsa);
+        for (let d2 = sA + 40; d2 < sB - 20; d2 += 110) {
+          const p = P(d2, lat(WALL + 70));
+          decor.push({ x: p.x, y: p.z, type: 'palm', s: 0.9 + rnd() * 0.4, r: rnd() * TAU, c: 0 });
+          if (rnd() < 0.5) boxes.push(at(T, d2 + 50, lat(WALL + 120), 5, { sx: 40, sy: 8, sz: 12, c: 0x6a4a32 }));
+        }
+        continue;
+      }
 
-      if (key === 'neon') {
+      if (T.relieve && (!esCiudad || key === 'valle') && key !== 'hielo' && T.alt[iM] >= 90) {
+        // la ladera: bosque (pinos arriba, más mezclado abajo), piedras sueltas y,
+        // cada tanto, una cabaña o una pila de troncos de la tala
+        const arriba = T.alt[iM] > 420;
+        for (let d2 = sA + 20; d2 < sB; d2 += 44) {
+          for (let l = L0 + 10; l < L1; l += 44) {
+            if (rnd() < 0.3) continue;
+            const p = P(d2 + (rnd() - 0.5) * 30, lat(l + (rnd() - 0.5) * 30));
+            const tipo = rnd() < (arriba ? 0.85 : 0.5) ? 'pine' : rnd() < 0.85 ? 'tree' : 'rock';
+            decor.push({ x: p.x, y: p.z, type: tipo, s: 0.7 + rnd() * 0.7, r: rnd() * TAU, c: Math.floor(rnd() * 3) });
+          }
+        }
+        const m = (sA + sB) / 2;
+        if (rnd() < 0.12) {
+          const l = WALL + 110;
+          boxes.push(at(T, m, lat(l), 22, { sx: 90, sy: 44, sz: 70, c: 0x7a4a2a }));
+          prisms.push(at(T, m, lat(l), 44 + 16, { sx: 78 / 1.732, sy: 96, sz: 32, rz: Math.PI / 2, rx: -Math.PI / 2, c: 0x5a3a2a }));
+          boxes.push(at(T, m + 26, lat(l + 10), 66, { sx: 12, sy: 26, sz: 12, c: 0x5a5a60 }));
+        } else if (rnd() < 0.12) {
+          for (let k = 0; k < 9; k++) cyls.push(at(T, m - 40 + (k % 3) * 14, lat(WALL + 70 + Math.floor(k / 3) * 13), 7 + Math.floor(k / 3) * 11, { sx: 7, sy: 90, sz: 7, rz: Math.PI / 2, c: 0x8a6440 }));
+        }
+      } else if (key === 'neon') {
         // una manzana: edificios pegados a la vereda (bajos adelante, altos atrás),
         // con vidrieras encendidas; a veces sale una calle cortada con bolardos
         let d = sA;
@@ -2048,6 +2223,26 @@ function buildLugares(T, root, Z, gap, deck, alto) {
             prisms.push(at(T, m, lat(l), 44 + 16, { sx: 78 / 1.732, sy: 96, sz: 32, rz: Math.PI / 2, rx: -Math.PI / 2, c: 0xf4f8fb }));
             boxes.push(at(T, m + 26, lat(l + 10), 66, { sx: 12, sy: 26, sz: 12, c: 0x5a5a60 }));
           }
+        }
+      } else if (key === 'hardcore' && esCiudad) {
+        // en la ciudad, la zona de fábricas: contenedores apilados, tanques y caños
+        const CONT = [0xb5452f, 0x2f6db5, 0x3f8f4a, 0xd09a2a, 0x8a8f98];
+        for (let k = 0; k < 2; k++) {
+          const p = P(sA + rnd() * largo, lat(L0 + 50 + rnd() * Math.max(10, L1 - L0 - 160)));
+          const ry = rnd() < 0.5 ? 0 : Math.PI / 2, pisos = 1 + Math.floor(rnd() * 3);
+          for (let j = 0; j < pisos; j++) boxes.push({ x: p.x, y: 13 + j * 26, z: p.z, sx: 64, sy: 25, sz: 26, ry: ry + (rnd() - 0.5) * 0.1, c: CONT[Math.floor(rnd() * CONT.length)] });
+        }
+        if (rnd() < 0.5) {
+          const p = P(sA + largo / 2, lat(L0 + 80 + rnd() * Math.max(10, L1 - L0 - 200))), r = 34 + rnd() * 18;
+          cyls.push({ x: p.x, y: 32, z: p.z, sx: r, sy: 64, sz: r, c: 0xb8bcc4 });
+          cyls.push({ x: p.x, y: 65, z: p.z, sx: r * 0.9, sy: 3, sz: r * 0.9, c: 0x8a8f98 });
+        }
+        // un caño largo sobre caballetes, paralelo a la calle
+        if (rnd() < 0.4) {
+          const l = lat(L0 + 26);
+          for (let d = 0; d < largo; d += 70) { const p = P(sA + d, l); boxes.push({ x: p.x, y: 9, z: p.z, sx: 6, sy: 18, sz: 6, c: 0x5a5a62 }); }
+          const pa = P(sA, l), pb = P(sA + largo, l);
+          boxes.push({ x: (pa.x + pb.x) / 2, y: 20, z: (pa.z + pb.z) / 2, sx: 9, sy: 9, sz: Math.hypot(pb.x - pa.x, pb.z - pa.z), ry: Math.atan2(pb.x - pa.x, pb.z - pa.z), c: 0x9a8a6a });
         }
       } else if (key === 'hardcore') {
         // piletas de lava y agujas de roca
@@ -2319,7 +2514,8 @@ function buildHitos(T, root) {
   const cuantos = { volcan: 0 };
   for (let s = rnd() * 600; s < T.L; s += 650 + rnd() * 500) {
     if (malo(s)) continue;
-    const i = pointAt(T, s).seg, key = keyOf(i), lista = HITOS_DE[key];
+    const i = pointAt(T, s).seg, key = keyOf(i);
+    const lista = key === 'hardcore' && (T.mundo || []).some((f) => f.t === 'ciudad') ? ['chimenea', 'grua', 'grua', 'chimenea'] : HITOS_DE[key];
     if (!lista) continue;
     let tipo = lista[Math.floor(rnd() * lista.length)];
     if (tipo === 'volcan' && cuantos.volcan >= 2) tipo = 'chimenea';
@@ -2347,6 +2543,515 @@ function buildHitos(T, root) {
     out.push(h);
   }
   return out;
+}
+
+// ------------------------------------------------------------------ el mundo, con vida
+// Lo que hay más allá de la calle, y que pasa aunque nadie corra: el agua del
+// lago, del mar y del río del cañón; la ciudad entera (cuadras, edificios con
+// las ventanas prendidas y autos que van y vienen por las calles); el telesilla
+// de la montaña con los esquiadores; el tren de carga que cruza el desierto;
+// barcos; bandadas de pájaros; vacas pastando. Se arma después de apoyar todo
+// en el terreno, así que cada cosa toma su altura con hT.
+const _mm = new THREE.Matrix4(), _mq = new THREE.Quaternion(), _mv = new THREE.Vector3(), _ms = new THREE.Vector3(), _me = new THREE.Euler();
+function ponerInst(im, i, x, y, z, ry, sx, sy, sz, rx, rz) {
+  _me.set(rx || 0, ry || 0, rz || 0, 'YXZ'); _mq.setFromEuler(_me);
+  _mv.set(x, y, z); _ms.set(sx, sy, sz);
+  _mm.compose(_mv, _mq, _ms); im.setMatrixAt(i, _mm);
+}
+function instVivo(spec, n, mat) {
+  const im = new THREE.InstancedMesh(geo(spec), mat, n);
+  im.frustumCulled = false; im.castShadow = false; im.userData.vivo = true;
+  return im;
+}
+// qué tan lejos está de la calle (muestras salteadas) y el bioma de la más cercana
+function lejosCalle(T, x, z) {
+  let bd = Infinity, bi = 0;
+  for (let i = 0; i < T.N; i += 3) { const d = (T.xs[i] - x) ** 2 + (T.ys[i] - z) ** 2; if (d < bd) { bd = d; bi = i; } }
+  const key = T.biome ? T.biomeKeys[T.biome[bi]] : T.themeKey;
+  return { d: Math.sqrt(bd) - (T.wmax ? T.wmax[bi] - WALL : 0), i: bi, key };
+}
+// ventanas: una grilla en la pared, según dónde está en el mundo (así no se
+// estiran con el tamaño del edificio); algunas prendidas
+function ventanas(mat, noche) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  mat4 mW = modelMatrix;\n  #ifdef USE_INSTANCING\n  mW = modelMatrix * instanceMatrix;\n  #endif\n  vWP = (mW * vec4(position, 1.0)).xyz; vWN = normalize(mat3(mW) * normal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;\nfloat hv(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if (abs(vWN.y) < 0.5) {
+    float u = (abs(vWN.x) > 0.5 ? vWP.z : vWP.x) / 13.0, v = vWP.y / 16.0;
+    vec2 c = floor(vec2(u, v)), f = fract(vec2(u, v));
+    float marco = step(0.18, f.x) * step(f.x, 0.82) * step(0.25, f.y) * step(f.y, 0.8) * step(1.0, c.y);
+    float h = hv(c + floor(vWP.xz / 97.0) * 7.0);
+    vec3 luz = h > 0.93 ? vec3(0.4, 0.9, 1.0) : vec3(1.0, 0.8, 0.45);
+    float prendida = step(${noche ? '0.55' : '0.8'}, h);
+    totalEmissiveRadiance += marco * (prendida * luz * ${noche ? '0.95' : '0.35'} + (1.0 - prendida) * vec3(0.03, 0.04, 0.07));
+    diffuseColor.rgb *= 1.0 - marco * 0.45;
+  }`);
+  };
+}
+// El pueblo, más allá de las casas que dan a la calle principal: manzanas con
+// casas de techo a dos aguas, calles que salen para los costados, jardines y
+// árboles, y la iglesia con su campanario frente a la plaza. (Se arma con
+// alturas relativas y después se apoya en el terreno.)
+function buildPueblo(T, f, rnd) {
+  const g = new THREE.Group(), TR = window.Tracks;
+  const boxes = [], prisms = [], decor = [], bolsa = new Map();
+  // en el desierto, el pueblo es de adobe: techos planos con pretil, tanques de
+  // agua arriba y cactus en los patios
+  const seco = TR.biomeAt(T, f.s0 + f.len / 2) === 'duna';
+  const techos = [0x9a4a32, 0x7a3a2a, 0x6a6a72, 0x8a6a4a, 0x4a5a6a];
+  const paredes = seco ? [0xd8a878, 0xc89060, 0xe0b890, 0xb87850, 0xe8c8a0, 0xc8a080] : [0xf2e6d0, 0xe8d8b8, 0xd8c8a8, 0xf4efe6, 0xcfd8dc, 0xe6c8a0, 0xb8d0c0];
+  const rios = (T.mundo || []).filter((m) => m.t === 'canon');
+  const mojado = (x, z) => rios.some((m) => TR.distPoliZ(m.pts, x, z).d < m.w * 0.45);
+  const casa = (s, lat, A, dep, h) => {
+    const p = pointAt(T, s), x = p.x + p.nx * lat, z = p.y + p.ny * lat;
+    if (!libre(T, x, z, s, WALL + 60 + dep / 2) || mojado(x, z)) return false;
+    const c = paredes[Math.floor(rnd() * paredes.length)];
+    boxes.push(at(T, s, lat, h / 2, { sx: A, sy: h, sz: dep, c }));
+    if (seco) {
+      boxes.push(at(T, s, lat, h + 3, { sx: A + 4, sy: 6, sz: dep + 4, c: new THREE.Color(c).multiplyScalar(0.85).getHex() }));
+      if (rnd() < 0.4) boxes.push(at(T, s + (rnd() - 0.5) * A * 0.5, lat, h + 14, { sx: 18, sy: 18, sz: 18, c: 0x8a8e94 }));
+    } else prisms.push(at(T, s, lat, h + 11, { sx: (dep + 8) / 1.732, sy: A + 6, sz: 22, rz: Math.PI / 2, rx: -Math.PI / 2, c: techos[Math.floor(rnd() * techos.length)] }));
+    return true;
+  };
+  for (const sg of [-1, 1]) {
+    // las calles que salen para el costado, cada tres o cuatro casas
+    const calles = (f._calles && f._calles[sg]) || [];
+    for (const c of calles) {
+      const w = zoneWall(f, c, sg), lo = sg > 0 ? [w - 4, 980] : [-980, -(w - 4)];
+      parcela(T, f.s0 + c - 34, f.s0 + c + 34, lo[0], lo[1], 0.8, '#5c5a58', bolsa);
+    }
+    // las manzanas, de a filas hacia afuera
+    for (let fila = 0; fila < 4; fila++) {
+      const l = WALL + 130 + fila * 175;
+      let d2 = 30 + rnd() * 40;
+      while (d2 < f.len - 40) {
+        const A = 90 + rnd() * 50;
+        const cerca = calles.some((c) => Math.abs(d2 + A / 2 - c) < 34 + A / 2 + 6);
+        if (!cerca && zoneK(f, d2) > 0.3 && rnd() < 0.86 - fila * 0.1) {
+          const dep = 80 + rnd() * 30, h = 38 + rnd() * 24 - fila * 3;
+          if (casa(f.s0 + d2 + A / 2, sg * (l + rnd() * 16), A, dep, h)) {
+            // el jardín de atrás, con un árbol
+            if (rnd() < 0.6) {
+              const p = pointAt(T, f.s0 + d2 + A / 2), ll = sg * (l + dep / 2 + 30);
+              decor.push({ x: p.x + p.nx * ll, y: p.y + p.ny * ll, type: seco ? (rnd() < 0.6 ? 'cactus' : 'rock') : rnd() < 0.7 ? 'tree' : 'bush', s: 0.6 + rnd() * 0.4, r: rnd() * TAU, c: Math.floor(rnd() * 3) });
+            }
+          }
+        }
+        d2 += A + 10 + rnd() * 16;
+      }
+    }
+  }
+  // la iglesia frente a la plaza: la nave, el campanario y la aguja
+  if (f.k === 'plaza') {
+    const s = f.s0 + f.len / 2, sg = -1, l = sg * (zoneWall(f, f.len / 2, sg) + 120);
+    const p = pointAt(T, s), x = p.x + p.nx * l, z = p.y + p.ny * l;
+    if (libre(T, x, z, s, WALL + 160)) {
+      boxes.push(at(T, s, l, 40, { sx: 120, sy: 80, sz: 190, c: 0xeee6d6 }));
+      prisms.push(at(T, s, l, 80 + 20, { sx: 132 / 1.732, sy: 196, sz: 40, rz: Math.PI / 2, rx: -Math.PI / 2, c: 0x6a2a22 }));
+      boxes.push(at(T, s, l - sg * -70, 85, { sx: 50, sy: 170, sz: 50, c: 0xe2d8c4 }));
+      boxes.push(at(T, s, l - sg * -70, 150, { sx: 52, sy: 14, sz: 52, c: 0x3a3a40 }));
+      const cono = at(T, s, l - sg * -70, 205, { sx: 30, sy: 90, sz: 30, c: 0x4a4a52 });
+      g.add(inst(['cone', 1, 1, 4], [cono]));
+    }
+  }
+  vaciarBolsa(bolsa, g);
+  g.add(inst(['box', 1, 1, 1], boxes));
+  g.add(inst(['cyl', 1, 1, 1, 3], prisms));
+  if (decor.length) buildDecor(decor, g);
+  applyTerrain(g);
+  return g;
+}
+function buildMundo(T, root) {
+  const TR = window.Tracks, M = T.mundo || [], vivos = [], rnd = rng(T.N * 7 + 3);
+  // con relieve, los pueblos son pueblos: manzanas detrás de la calle principal
+  if (T.relieve) for (const f of T.feats || []) if (f.t === 'zone' && (f.k === 'pueblo' || f.k === 'plaza')) root.add(buildPueblo(T, f, rnd));
+  // los puentes y viaductos en el aire: pilares hasta el fondo, el canto del
+  // tablero y, en los viaductos, el parapeto de hormigón
+  if (T.relieve) {
+    const piezas = [];
+    const piedra = T.themeKey === 'duna' ? 0xa07850 : 0xa8a49a;
+    for (const f of T.feats || []) {
+      if (f.t !== 'bridge' && f.t !== 'viaducto') continue;
+      // el tablero visto de costado: un cajón de hormigón debajo de la calle
+      const ancho = f.t === 'viaducto' ? WALL - 4 : f.w;
+      for (let d = 30; d < f.len - 29; d += 30) {
+        const s = f.s0 + d, p = pointAt(T, s), top = hT(p.x, p.y);
+        piezas.push(at(T, s, 0, top - 22, { sx: 32, sy: 26, sz: ancho * 2, c: 0x8e8a82 }));
+      }
+      for (let d = 160; d < f.len - 100; d += 200) {
+        const s = f.s0 + d, p = pointAt(T, s), top = hT(p.x, p.y);
+        for (const lat of f.t === 'viaducto' ? [-(ROAD - 40), ROAD - 40] : [0]) {
+          const x = p.x + p.nx * lat, z = p.y + p.ny * lat, base = hTerreno(x, z) - 20, alto = top - 18 - base;
+          if (alto < 40) continue;
+          piezas.push(at(T, s, lat, base + alto / 2, { sx: 46, sy: alto, sz: f.t === 'viaducto' ? 60 : 90, c: piedra }));
+        }
+      }
+      if (f.t === 'viaducto') {
+        const lista = [];
+        for (const sg of [-1, 1]) rail(T, f.s0, f.s0 + f.len, () => sg * (WALL + 6), 22, 14, [0xc8c4bc, 0xb8b4ac], lista, 40);
+        for (const b of lista) { b.y += hT(b.x, b.z); piezas.push(b); }
+      }
+    }
+    if (piezas.length) { const m = inst(['box', 1, 1, 1], piezas); m.userData.fijo = true; root.add(m); }
+  }
+  const nivel = (h) => Y_GROUND - 3 + h;      // altura del dibujo para una altura del terreno
+  const noche = T.themeKey === 'neon';
+  // ---- el agua: lagos (helados en la nieve), el mar y el río del fondo del cañón
+  for (const f of M) {
+    if (f.t === 'presa') {
+      // el paredón de hormigón del lado del valle, con sus contrafuertes, y el
+      // agua que sale por el aliviadero
+      const [ax, az] = f.a, [bx, bz] = f.b, L = Math.hypot(bx - ax, bz - az);
+      const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz * f.lado, nz = ux * f.lado;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2, tope = hT(mx, mz) + 4, ry = -Math.atan2(uz, ux);
+      const piezas = [{ x: mx + nx * 215, y: tope - 170, z: mz + nz * 215, ry, sx: L + 120, sy: 340, sz: 70, c: 0xb8b4aa }];
+      for (let d = -L / 2; d <= L / 2; d += 190) {
+        piezas.push({ x: mx + ux * d + nx * 265, y: tope - 200, z: mz + uz * d + nz * 265, ry, sx: 46, sy: 330, sz: 60, c: 0xa8a49a });
+      }
+      // el coronamiento: una vereda angosta del lado del valle
+      piezas.push({ x: mx + nx * 178, y: tope - 2, z: mz + nz * 178, ry, sx: L + 120, sy: 10, sz: 16, c: 0xd0ccc2 });
+      const m = inst(['box', 1, 1, 1], piezas); m.userData.fijo = true; root.add(m);
+      const agua = new THREE.Mesh(new THREE.PlaneGeometry(90, 330), lam({ color: 0xdff0fa, transparent: true, opacity: 0.85 }));
+      agua.position.set(mx + nx * 252, tope - 165, mz + nz * 252); agua.rotation.set(0, ry + Math.PI / 2, 0);
+      agua.rotation.order = 'YXZ'; agua.rotation.x = -0.12;
+      liquido(agua.material, 'agua'); agua.userData.fijo = true; root.add(agua);
+    } else if (f.t === 'lago') {
+      const hel = f.hielo;
+      const m = new THREE.Mesh(new THREE.CircleGeometry(f.r * 1.05, 48), lam({ color: hel ? 0xcfe6f2 : 0x3a86c8 }));
+      m.rotation.x = -Math.PI / 2; m.position.set(f.x, nivel((f.nivel || 0) - f.prof + 22), f.y);
+      if (!hel) liquido(m.material, 'agua');
+      root.add(m);
+      if (hel) {
+        // en el hielo, gente que patina y carpas de pesca
+        const carpas = [];
+        for (let k = 0; k < 7; k++) { const a = rnd() * TAU, r = rnd() * f.r * 0.7; carpas.push({ x: f.x + Math.cos(a) * r, y: nivel((f.nivel || 0) - f.prof + 22) + 9, z: f.y + Math.sin(a) * r, sx: 22, sy: 18, sz: 22, ry: rnd(), c: [0xd8333a, 0xf2c230, 0x3a7bd5][k % 3] }); }
+        root.add(inst(['cone', 1, 1, 4], carpas));
+        const pat = instVivo(['box', 1, 1, 1], 10, lam({ color: 0xffffff }));
+        const cols = [0xd8333a, 0x3a7bd5, 0x2a2a30, 0xf2c230, 0x3f8f4a];
+        for (let k = 0; k < 10; k++) pat.setColorAt(k, new THREE.Color(cols[k % 5]));
+        const ps = Array.from({ length: 10 }, () => ({ r: f.r * (0.2 + rnd() * 0.55), v: (0.12 + rnd() * 0.15) * (rnd() < 0.5 ? -1 : 1), f: rnd() * TAU }));
+        root.add(pat);
+        vivos.push((t) => { ps.forEach((p, k) => { const a = p.f + t * p.v; ponerInst(pat, k, f.x + Math.cos(a) * p.r, nivel((f.nivel || 0) - f.prof + 22) + 7, f.y + Math.sin(a) * p.r, -a, 5, 14, 5); }); pat.instanceMatrix.needsUpdate = true; });
+      }
+    } else if (f.t === 'mar') {
+      const B = TER, w = B.nx * B.cell, hgt = B.nz * B.cell;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.5, hgt * 1.5, 1, 1), lam({ color: 0x2a6fae }));
+      m.rotation.x = -Math.PI / 2;
+      // el plano entero, corrido hacia el lado del mar (lo de tierra lo tapa el terreno)
+      m.position.set(B.x0 + w / 2 + f.nx * w * 0.5, nivel(-40), B.z0 + hgt / 2 + f.ny * hgt * 0.5);
+      liquido(m.material, 'agua');
+      root.add(m);
+    } else if (f.t === 'canon') {
+      // el río, sólo donde no lo tapa la calle
+      const pos = [], idx = [];
+      for (let k = 0; k < f.pts.length - 1; k++) {
+        const [ax, ay, az] = f.pts[k], [bx, by, bz] = f.pts[k + 1], L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / 60);
+        const ar = f.rio || f.w * 0.17;      // (el ancho del agua: el cañón puede ser mucho más ancho que el río)
+        const ux = (bx - ax) / L, uy = (by - ay) / L, wx = -uy * ar, wy = ux * ar;
+        // (si el cauce baja de la montaña, el agua baja con él)
+        const zAt = (u) => (az == null ? f.d : az + (bz - az) * u);
+        for (let j = 0; j < n; j++) {
+          const x0 = ax + (bx - ax) * (j / n), y0 = ay + (by - ay) * (j / n), x1 = ax + (bx - ax) * ((j + 1) / n), y1 = ay + (by - ay) * ((j + 1) / n);
+          const z0 = zAt(j / n), z1 = zAt((j + 1) / n);
+          // (sólo donde de verdad está cavado: cerca de la calle el fondo sube a su altura)
+          // (al lado de la calle se dibuja igual: lo tapa el terraplén y pasa por debajo)
+          const lc = lejosCalle(T, (x0 + x1) / 2, (y0 + y1) / 2).d;
+          if (T.relieve ? hTerreno((x0 + x1) / 2, (y0 + y1) / 2) > (z0 + z1) / 2 + 50 && lc > 450 : lc < WALL + 120 || hT((x0 + x1) / 2, (y0 + y1) / 2) > (z0 + z1) / 2 + 50) continue;
+          const h0 = nivel(z0 + 14), h1 = nivel(z1 + 14);
+          pushQuad(pos, idx, 0, [x0 - wx, y0 - wy, h0], [x0 + wx, y0 + wy, h0], [x1 + wx, y1 + wy, h1], [x1 - wx, y1 - wy, h1]);
+        }
+      }
+      if (pos.length) { const m = new THREE.Mesh(flatGeometry(pos, idx), lam({ color: 0x3a86c8 })); m.userData.fijo = true; liquido(m.material, 'agua'); root.add(m); }
+      // donde el río pasa por debajo de la calle (y no es un cruce de la carrera),
+      // un puente de piedra: los parapetos a los costados
+      if (T.relieve) {
+        const cruces = (T.feats || []).filter((g) => g.band);
+        const lista = [];
+        let run = null;
+        const cerrar = () => {
+          if (!run) return;
+          const sA = T.cum[run[0]] - 90, sB = T.cum[run[1]] + 90;
+          for (const sg of [-1, 1]) rail(T, sA, sB, () => sg * (ROAD + 18), 26, 14, [0xa09684, 0x8e8472], lista, 24);
+          run = null;
+        };
+        for (let i = 0; i < T.N; i++) {
+          const P = TR.distPoliZ(f.pts, T.xs[i], T.ys[i]);
+          const sobre = P.d < f.w * 0.3 && !cruces.some((g) => Math.hypot(g.band.x - T.xs[i], g.band.y - T.ys[i]) < 900);
+          if (sobre) { if (run) run[1] = i; else run = [i, i]; } else cerrar();
+        }
+        cerrar();
+        if (lista.length) {
+          for (const b of lista) b.y += hT(b.x, b.z);
+          const m = inst(['box', 1, 1, 1], lista); m.userData.fijo = true; root.add(m);
+        }
+      }
+    }
+  }
+  // ---- la ciudad: cuadras con edificios, más altos hacia el centro, y autos
+  const ciudad = M.find((f) => f.t === 'ciudad');
+  if (ciudad) {
+    const P = ciudad.paso || 460, cuadra = P - 120;
+    const hitos = (trackRefs.hitos || []).map((h) => ({ x: h.g.position.x, z: h.g.position.z, r: h.r }));
+    // el centro: donde la calle pasa por la ciudad, promediado
+    let cx = 0, cz = 0, n = 0;
+    for (let i = 0; i < T.N; i += 5) if (!T.biome || T.biomeKeys[T.biome[i]] === 'neon') { cx += T.xs[i]; cz += T.ys[i]; n++; }
+    cx /= n || 1; cz /= n || 1;
+    const B = TER, i0 = Math.ceil(B.x0 / P), i1 = Math.floor((B.x0 + B.nx * B.cell) / P), j0 = Math.ceil(B.z0 / P), j1 = Math.floor((B.z0 + B.nz * B.cell) / P);
+    const hay = new Set(), cuerpos = [], losas = [], techos = [], tanques = [], galpones = [], luces = [];
+    const FACH = [0x1d1a30, 0x24203a, 0x2b2738, 0x302b45, 0x1f2533], FACH_IND = [0x6a6e76, 0x7a6a5a, 0x5a6066, 0x8a8478];
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const x = i * P, z = j * P;
+      const L = lejosCalle(T, x, z);
+      if (L.d < WALL + 520 || (L.key !== 'neon' && L.key !== 'hardcore')) continue;
+      if (TR.sceneryAt(T, x, z, 260) || hT(x, z) < -15) continue;
+      if (hitos.some((h) => (h.x - x) ** 2 + (h.z - z) ** 2 < (h.r + 300) ** 2)) continue;
+      // (cuanto más lejos del todo, más ralo: la ciudad se termina en las afueras)
+      const borde = Math.min(x - B.x0, B.x0 + B.nx * B.cell - x, z - B.z0, B.z0 + B.nz * B.cell - z);
+      if (borde < 600 || rnd() < 0.08) continue;
+      hay.add(i + ',' + j);
+      const y0 = hT(x, z);
+      losas.push({ x, y: y0 + 2, z, sx: cuadra + 30, sy: 5, sz: cuadra + 30, c: 0x4a4658 });
+      if (L.key === 'hardcore') {
+        // la zona de fábricas: galpones largos con techo de chapa y algún tanque
+        const ancho = cuadra * (0.6 + rnd() * 0.3), hh = 50 + rnd() * 40, rot = rnd() < 0.5 ? 0 : Math.PI / 2;
+        galpones.push({ x, y: y0 + hh / 2, z, sx: ancho, sy: hh, sz: cuadra * 0.55, ry: rot, c: FACH_IND[Math.floor(rnd() * 4)] });
+        techos.push({ x, y: y0 + hh + 3, z, sx: ancho + 6, sy: 6, sz: cuadra * 0.55 + 6, ry: rot, c: [0x8a3a2a, 0x5a6a7a, 0x9a9a92][Math.floor(rnd() * 3)] });
+        if (rnd() < 0.5) tanques.push({ x: x + cuadra * 0.32, y: y0 + 35, z: z + cuadra * 0.3, sx: 34, sy: 70, sz: 34, c: 0xb8bcc4 });
+        continue;
+      }
+      const dc = Math.hypot(x - cx, z - cz), hmax = 80 + 600 * Math.exp(-((dc / 3600) ** 2));
+      const lotes = rnd() < 0.35 ? [[0, 0, 1]] : [[-1, -1, 0.5], [1, -1, 0.5], [-1, 1, 0.5], [1, 1, 0.5]];
+      for (const [ox, oz, fr] of lotes) {
+        if (fr < 1 && rnd() < 0.15) continue;
+        const lado = cuadra * fr * (0.72 + rnd() * 0.18), hh = Math.max(36, hmax * (0.35 + rnd() * 0.65) * (fr < 1 ? 0.7 : 1));
+        const bx = x + ox * cuadra / 4, bz = z + oz * cuadra / 4;
+        cuerpos.push({ x: bx, y: y0 + hh / 2, z: bz, sx: lado, sy: hh, sz: lado * (0.8 + rnd() * 0.2), c: FACH[Math.floor(rnd() * FACH.length)] });
+        techos.push({ x: bx, y: y0 + hh + 2, z: bz, sx: lado * 0.5, sy: 6, sz: lado * 0.4, c: 0x3a3650 });
+        // los altos: el borde del techo con neón y la luz roja de la antena
+        if (hh > 260) {
+          const nc = NEON[Math.floor(rnd() * 3)];
+          for (const [dx, dz, sx, sz] of [[0, lado / 2, lado, 2], [0, -lado / 2, lado, 2], [lado / 2, 0, 2, lado * 0.9], [-lado / 2, 0, 2, lado * 0.9]]) luces.push({ x: bx + dx, y: y0 + hh - 3, z: bz + dz * 0.9, sx, sy: 3, sz, c: nc });
+          luces.push({ x: bx, y: y0 + hh + 40, z: bz, sx: 5, sy: 5, sz: 5, c: 0xff2a2a });
+          tanques.push({ x: bx, y: y0 + hh + 20, z: bz, sx: 2, sy: 40, sz: 2, c: 0x5a5a62 });
+        }
+      }
+    }
+    const matEdif = lam({ color: 0xffffff }); ventanas(matEdif, noche);
+    const ed = inst(['box', 1, 1, 1], cuerpos, false); if (ed.material) { ed.material.dispose(); ed.material = matEdif; }
+    root.add(ed, inst(['box', 1, 1, 1], losas), inst(['box', 1, 1, 1], techos), inst(['cyl', 1, 1, 1, 10], tanques), inst(['box', 1, 1, 1], galpones), inst(['box', 1, 1, 1], luces, true));
+    // las calles entre cuadras, en tramos seguidos, y los autos que andan por ellas
+    const tramos = [];
+    for (const eje of [0, 1]) {
+      for (let a = (eje ? j0 : i0) - 1; a <= (eje ? j1 : i1); a++) {
+        let ini = null;
+        for (let b = (eje ? i0 : j0) - 1; b <= (eje ? i1 : j1) + 1; b++) {
+          // la calle entre la fila a y la a+1 tiene cuadra de algún lado
+          const k1 = eje ? b + ',' + a : a + ',' + b, k2 = eje ? b + ',' + (a + 1) : (a + 1) + ',' + b;
+          const sigue = hay.has(k1) || hay.has(k2);
+          if (sigue && ini == null) ini = b;
+          if ((!sigue || b === (eje ? i1 : j1) + 1) && ini != null) {
+            if (b - ini >= 3) tramos.push({ eje, c: (a + 0.5) * P, d0: (ini - 0.5) * P, d1: (b - 0.5) * P });
+            ini = null;
+          }
+        }
+      }
+    }
+    const autos = [];
+    for (const tr of tramos) {
+      const n = Math.floor((tr.d1 - tr.d0) / 700) + 1;
+      for (let k = 0; k < n; k++) autos.push({ tr, u: rnd(), v: 110 + rnd() * 90, dir: rnd() < 0.5 ? -1 : 1, c: [0xd8333a, 0xf2f2f2, 0x2a2a30, 0x3a7bd5, 0xf2c230, 0x7a8290][Math.floor(rnd() * 6)] });
+    }
+    if (autos.length) {
+      const NA = autos.length;
+      const cuerpo = instVivo(['box', 1, 1, 1], NA, lam({ color: 0xffffff }));
+      const faros = instVivo(['box', 1, 1, 1], NA, bas({ color: 0xfff2c0 }));
+      const cola = instVivo(['box', 1, 1, 1], NA, bas({ color: 0xff2a1a }));
+      autos.forEach((a, k) => cuerpo.setColorAt(k, new THREE.Color(a.c)));
+      root.add(cuerpo, faros, cola);
+      vivos.push((t) => {
+        autos.forEach((a, k) => {
+          const L = a.tr.d1 - a.tr.d0, d = a.tr.d0 + ((((a.u * L + t * a.v * a.dir) % L) + L) % L);
+          const off = a.dir * 22;
+          const x = a.tr.eje ? d : a.tr.c + off, z = a.tr.eje ? a.tr.c + off : d;
+          const ry = a.tr.eje ? (a.dir > 0 ? 0 : Math.PI) : (a.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+          const fx = Math.cos(ry), fz = -Math.sin(ry), y = hT(x, z);
+          ponerInst(cuerpo, k, x, y + 9, z, ry, 34, 13, 17);
+          ponerInst(faros, k, x + fx * 17.5, y + 9, z + fz * 17.5, ry, 1.5, 4, 14);
+          ponerInst(cola, k, x - fx * 17.5, y + 9, z - fz * 17.5, ry, 1.5, 4, 14);
+        });
+        cuerpo.instanceMatrix.needsUpdate = faros.instanceMatrix.needsUpdate = cola.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+  // ---- el telesilla: torres por la ladera, el cable y las sillas que suben y bajan
+  for (const f of M) {
+    if (f.t !== 'telesilla') continue;
+    const [ax, az] = f.a, [bx, bz] = f.b, L = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.round(L / 340));
+    const ux = (bx - ax) / L, uz = (bz - az) / L, px = -uz, pz = ux, ALTO = 70;
+    const tops = [], torres = [];
+    for (let k = 0; k <= n; k++) {
+      const x = ax + (bx - ax) * (k / n), z = az + (bz - az) * (k / n), y = hT(x, z);
+      tops.push([x, y + ALTO, z]);
+      torres.push({ x, y: y + ALTO / 2, z, sx: 7, sy: ALTO, sz: 7, c: 0x5a5a62 });
+      torres.push({ x, y: y + ALTO, z, sx: 6, sy: 6, sz: 52, ry: Math.atan2(ux, uz) + Math.PI / 2, c: 0x3a3a42 });
+    }
+    // las estaciones de abajo y de arriba
+    for (const [x, z] of [f.a, f.b]) torres.push({ x, y: hT(x, z) + 22, z, sx: 90, sy: 44, sz: 70, ry: -Math.atan2(uz, ux), c: 0x8a3a2a });
+    root.add(inst(['box', 1, 1, 1], torres));
+    // el cable: tramos rectos entre torre y torre, a cada lado
+    const cables = [];
+    for (const sg of [-1, 1]) for (let k = 0; k < n; k++) {
+      const [x0, y0, z0] = tops[k], [x1, y1, z1] = tops[k + 1], len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+      cables.push({ x: (x0 + x1) / 2 + px * sg * 22, y: (y0 + y1) / 2, z: (z0 + z1) / 2 + pz * sg * 22, sx: 1.2, sy: 1.2, sz: len, ry: Math.atan2(ux, uz), rx: -Math.atan2(y1 - y0, Math.hypot(x1 - x0, z1 - z0)), c: 0x202024 });
+    }
+    root.add(inst(['box', 1, 1, 1], cables));
+    const enCable = (u) => {        // u en [0, n): punto del cable
+      const k = Math.min(n - 1, Math.floor(u)), t = u - k, [x0, y0, z0] = tops[k], [x1, y1, z1] = tops[k + 1];
+      return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - 4 * Math.sin(t * Math.PI) - 12, z0 + (z1 - z0) * t];
+    };
+    const NS = Math.round(L / 110);
+    const sillas = instVivo(['box', 1, 1, 1], NS, lam({ color: 0xffffff }));
+    for (let k = 0; k < NS; k++) sillas.setColorAt(k, new THREE.Color(k % 2 ? 0x3a7bd5 : 0xd8333a));
+    root.add(sillas);
+    // esquiadores que bajan haciendo eses al costado del telesilla
+    // (en la ciudad es un teleférico: no hay nieve ni esquiadores)
+    const NE = f.esqui === false ? 0 : 9, esq = instVivo(['box', 1, 1, 1], NE, lam({ color: 0xffffff }));
+    for (let k = 0; k < NE; k++) esq.setColorAt(k, new THREE.Color([0xd8333a, 0xf2c230, 0x3a7bd5, 0x2a2a30, 0x3f8f4a][k % 5]));
+    root.add(esq);
+    vivos.push((t) => {
+      for (let k = 0; k < NS; k++) {
+        const u = ((k / NS) * 2 * n + t * 0.05) % (2 * n), sube = u < n, [x, y, z] = enCable(sube ? u : 2 * n - u), sg = sube ? 1 : -1;
+        ponerInst(sillas, k, x + px * sg * 22, y, z + pz * sg * 22, Math.atan2(ux, uz), 16, 9, 12);
+      }
+      for (let k = 0; k < NE; k++) {
+        const u = ((k / NE) + t * 0.018) % 1, d = L * (1 - u);
+        const lat = 160 + Math.sin(u * 40 + k) * 90 + k * 14;
+        const x = ax + ux * d + px * lat, z = az + uz * d + pz * lat;
+        ponerInst(esq, k, x, hT(x, z) + 7, z, Math.atan2(ux, uz) + Math.cos(u * 40 + k) * 0.6, 5, 13, 5);
+      }
+      sillas.instanceMatrix.needsUpdate = esq.instanceMatrix.needsUpdate = true;
+    });
+  }
+  // ---- la mina: camiones amarillos que suben y bajan por los bancos del tajo
+  for (const f of M) {
+    if (f.t !== 'mina') continue;
+    const n = f.esc || 6, NC = 7, cam = instVivo(['box', 1, 1, 1], NC * 2, lam({ color: 0xffffff }));
+    for (let k = 0; k < NC; k++) { cam.setColorAt(k * 2, new THREE.Color(0xf2b230)); cam.setColorAt(k * 2 + 1, new THREE.Color(0x8a6a4a)); }
+    root.add(cam);
+    const cs = Array.from({ length: NC }, (_, k) => ({ banco: 1 + (k % (n - 1)), f: rnd() * TAU, v: (0.05 + rnd() * 0.04) * (k % 2 ? 1 : -1) }));
+    vivos.push((t) => {
+      cs.forEach((c, k) => {
+        // en el medio de cada banco (los bancos van de afuera hacia adentro)
+        const r = f.r * (1 - (c.banco + 0.67) / n), a = c.f + t * c.v;
+        const x = f.x + Math.cos(a) * r, z = f.y + Math.sin(a) * r, ry = -a + (c.v > 0 ? 0 : Math.PI), y = hT(x, z);
+        ponerInst(cam, k * 2, x, y + 20, z, ry, 44, 32, 80);
+        ponerInst(cam, k * 2 + 1, x, y + 42, z, ry, 46, 14, 54);
+      });
+      cam.instanceMatrix.needsUpdate = true;
+    });
+  }
+  // ---- hitos puestos a mano (el faro de la punta)
+  for (const f of M) {
+    if (f.t !== 'hito' || !HITOS[f.k]) continue;
+    const h = HITOS[f.k](rnd);
+    h.g.position.set(f.x, hT(f.x, f.y), f.y);
+    h.g.scale.setScalar(f.s || 1);
+    root.add(h.g);
+    if (h.anim) vivos.push(h.anim);
+  }
+  // ---- el tren de carga que cruza el mapa de punta a punta
+  for (const f of M) {
+    if (f.t !== 'via') continue;
+    const [ax, az] = f.a, [bx, bz] = f.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+    const ry = Math.atan2(ux, uz);
+    const dur = [], rieles = [];
+    for (let d = 0; d < L; d += 40) {
+      const x = ax + ux * d, z = az + uz * d, y = hT(x, z);
+      dur.push({ x, y: y + 3, z, sx: 34, sy: 3, sz: 9, ry: ry + Math.PI / 2, c: 0x5a4030 });
+      for (const sg of [-1, 1]) rieles.push({ x: x - uz * sg * 9, y: y + 6, z: z + ux * sg * 9, sx: 1.6, sy: 2, sz: 41, ry, c: 0x3a3a40 });
+    }
+    root.add(inst(['box', 1, 1, 1], dur), inst(['box', 1, 1, 1], rieles));
+    const NV = 16, LV = 70;
+    const vag = instVivo(['box', 1, 1, 1], NV, lam({ color: 0xffffff }));
+    for (let k = 0; k < NV; k++) vag.setColorAt(k, new THREE.Color(k === 0 ? 0xd8b030 : [0x8a3a2a, 0x5a6a7a, 0x3f6f4a, 0x9a7a4a][k % 4]));
+    root.add(vag);
+    const total = L + NV * LV, v = f.v || 260;
+    vivos.push((t) => {
+      const cab = ((t * v) % total) - NV * LV * 0.1;
+      for (let k = 0; k < NV; k++) {
+        const d = Math.max(-500, Math.min(L + 500, cab - k * LV)), x = ax + ux * d, z = az + uz * d;
+        ponerInst(vag, k, x, hT(x, z) + 24, z, ry, 26, k === 0 ? 34 : 28, LV - 8);
+      }
+      vag.instanceMatrix.needsUpdate = true;
+    });
+  }
+  // ---- barcos en el mar, que van despacio a lo largo de la costa
+  const mar = M.find((f) => f.t === 'mar');
+  if (mar) {
+    const NB = 4, bar = instVivo(['box', 1, 1, 1], NB * 2, lam({ color: 0xffffff }));
+    for (let k = 0; k < NB; k++) { bar.setColorAt(k * 2, new THREE.Color([0x2a4a6a, 0x8a3a2a, 0x3a3a42, 0x2f6db5][k])); bar.setColorAt(k * 2 + 1, new THREE.Color(0xf2f2f0)); }
+    root.add(bar);
+    const tx = -mar.ny, tz = mar.nx;          // a lo largo de la costa
+    const bs = Array.from({ length: NB }, (_, k) => ({ off: mar.c + 700 + k * 450, f: rnd() * 20000, v: (60 + rnd() * 50) * (k % 2 ? 1 : -1) }));
+    vivos.push((t) => {
+      bs.forEach((b, k) => {
+        const along = ((b.f + t * b.v) % 24000 + 24000) % 24000 - 12000;
+        const x = mar.nx * b.off + tx * along, z = mar.ny * b.off + tz * along, ry = Math.atan2(tx, tz) + (b.v < 0 ? Math.PI : 0);
+        ponerInst(bar, k * 2, x, nivel(-40) + 10, z, ry, 70, 22, 260);
+        ponerInst(bar, k * 2 + 1, x - tx * 60 * Math.sign(b.v), nivel(-40) + 32, z - tz * 60 * Math.sign(b.v), ry, 50, 26, 60);
+      });
+      bar.instanceMatrix.needsUpdate = true;
+    });
+  }
+  // ---- bandadas de pájaros que dan vueltas (y en el cañón, águilas)
+  {
+    const NF = 5, PB = 7, alas = instVivo(['box', 1, 1, 1], NF * PB * 2, lam({ color: 0x2a2a30 }));
+    root.add(alas);
+    const fl = Array.from({ length: NF }, () => { const i = Math.floor(rnd() * T.N); return { x: T.xs[i] + (rnd() - 0.5) * 2400, z: T.ys[i] + (rnd() - 0.5) * 2400, r: 300 + rnd() * 500, v: (0.08 + rnd() * 0.08) * (rnd() < 0.5 ? -1 : 1), f: rnd() * TAU, h: 260 + rnd() * 200 }; });
+    vivos.push((t) => {
+      fl.forEach((b, i) => {
+        const a = b.f + t * b.v, cx = b.x + Math.cos(a) * b.r, cz = b.z + Math.sin(a) * b.r, ry = -a + (b.v > 0 ? 0 : Math.PI);
+        const base = hT(cx, cz) + b.h;
+        for (let k = 0; k < PB; k++) {
+          // en V: cada uno un poco atrás y al costado
+          const fila = Math.ceil(k / 2), sg = k % 2 ? 1 : -1, bx = cx - Math.cos(-ry) * 0 + (Math.sin(a) * fila * 26) * (b.v > 0 ? 1 : -1) + Math.cos(a) * fila * 18 * sg, bz = cz - (Math.cos(a) * fila * 26) * (b.v > 0 ? 1 : -1) + Math.sin(a) * fila * 18 * sg;
+          const aleteo = Math.sin(t * 9 + k * 1.3 + i) * 0.6;
+          for (const w of [-1, 1]) ponerInst(alas, (i * PB + k) * 2 + (w > 0 ? 1 : 0), bx + Math.cos(-ry + Math.PI / 2) * w * 6, base + Math.sin(fila) * 6, bz + Math.sin(-ry + Math.PI / 2) * w * 6, ry, 12, 1, 4, 0, w * aleteo);
+        }
+      });
+      alas.instanceMatrix.needsUpdate = true;
+    });
+  }
+  // ---- vacas pastando en el campo (se mueven muy despacio)
+  {
+    const vacas = [];
+    for (let k = 0; k < 200 && vacas.length < 36; k++) {
+      const i = Math.floor(rnd() * T.N), sg = rnd() < 0.5 ? -1 : 1, lat = WALL + 380 + rnd() * 600;
+      const x = T.xs[i] - T.ty[i] * lat * sg, z = T.ys[i] + T.tx[i] * lat * sg;
+      const L = lejosCalle(T, x, z);
+      if (L.key !== 'valle' || L.d < WALL + 330 || TR.sceneryAt(T, x, z, 80) || hT(x, z) < -10) continue;
+      for (let j = 0; j < 4 && vacas.length < 36; j++) vacas.push({ x: x + (rnd() - 0.5) * 160, z: z + (rnd() - 0.5) * 160, f: rnd() * TAU, ry: rnd() * TAU });
+    }
+    if (vacas.length) {
+      const cu = instVivo(['box', 1, 1, 1], vacas.length * 2, lam({ color: 0xffffff }));
+      vacas.forEach((v, k) => { const c = new THREE.Color(k % 3 ? 0xf2f0ea : 0x4a3428); cu.setColorAt(k * 2, c); cu.setColorAt(k * 2 + 1, c); });
+      root.add(cu);
+      vivos.push((t) => {
+        vacas.forEach((v, k) => {
+          const x = v.x + Math.sin(t * 0.03 + v.f) * 40, z = v.z + Math.cos(t * 0.025 + v.f) * 40, ry = v.ry + Math.sin(t * 0.05 + v.f) * 0.8, y = hT(x, z);
+          const fx = Math.sin(ry), fz = Math.cos(ry), baja = Math.max(0, Math.sin(t * 0.4 + v.f)) * 5;
+          ponerInst(cu, k * 2, x, y + 13, z, ry, 15, 14, 30);
+          ponerInst(cu, k * 2 + 1, x + fx * 18, y + 15 - baja, z + fz * 18, ry, 10, 10, 12);
+        });
+        cu.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+  return vivos;
 }
 
 // ------------------------------------------------------------------ escena estática
@@ -2396,17 +3101,18 @@ function buildTrackScene(T, decor) {
     root.add(stripBoxes(T, [-(WALL + 8), WALL + 8], 3, 2, 58, 16, 29, [tb.wallA, tb.wallB], !!tb.night, (i) => sinMuro(i) || !nada(i) || puenteAbierto(T, i) || puenteAbierto(T, (i + 2) % T.N)));
   }
 
-  // línea de largada
-  const i0 = T.startIdx;
-  const ux = T.tx[i0], uy = T.ty[i0], nx = -uy, ny = ux;
+  // línea de largada (en los mapas mega, una en cada lugar donde larga una ronda)
   const sq = (ROAD * 2) / 12, pos = [], col = [], idx = [];
   const c = new THREE.Color();
-  const wp = (lx, ly) => [T.xs[i0] + ux * lx + nx * ly, T.ys[i0] + uy * lx + ny * ly];
-  for (let r = 0; r < 2; r++) for (let k = 0; k < 12; k++) {
-    const x0 = -sq + r * sq, y0 = -ROAD + k * sq;
-    pushQuad(pos, idx, 1.6, wp(x0, y0), wp(x0 + sq, y0), wp(x0 + sq, y0 + sq), wp(x0, y0 + sq));
-    c.set((r + k) % 2 ? 0x15161a : 0xfafafa);
-    for (let q = 0; q < 4; q++) col.push(c.r, c.g, c.b);
+  for (const i0 of T.largadas || [T.startIdx]) {
+    const ux = T.tx[i0], uy = T.ty[i0], nx = -uy, ny = ux;
+    const wp = (lx, ly) => [T.xs[i0] + ux * lx + nx * ly, T.ys[i0] + uy * lx + ny * ly];
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 12; k++) {
+      const x0 = -sq + r * sq, y0 = -ROAD + k * sq;
+      pushQuad(pos, idx, 1.6, wp(x0, y0), wp(x0 + sq, y0), wp(x0 + sq, y0 + sq), wp(x0, y0 + sq));
+      c.set((r + k) % 2 ? 0x15161a : 0xfafafa);
+      for (let q = 0; q < 4; q++) col.push(c.r, c.g, c.b);
+    }
   }
   root.add(new THREE.Mesh(flatGeometry(pos, idx, col), lam({ vertexColors: true })));
 
@@ -2418,10 +3124,13 @@ function buildTrackScene(T, decor) {
     buildDecor(T.props.map((p) => ({ x: p.x, y: p.y, type: p.k, s: p.sc, r: r() * TAU, c: Math.floor(r() * 3) })), root);
   }
   if (T.terreno) {
-    trackRefs.hitos = buildHitos(T, root);
+    // (los hitos sueltos son para los mapas sin relieve: en la montaña, lo que se
+    // ve lo pone el mundo)
+    trackRefs.hitos = T.relieve ? [] : buildHitos(T, root);
     const piso = buildTerrain(T);
     applyTerrain(root);
     root.add(piso);
+    if (T.mundo) trackRefs.vivos = buildMundo(T, root);
   }
   return root;
 }
@@ -2434,7 +3143,30 @@ let trackRefs = { movers: [] };
 function buildMovers(T, root, th) {
   const TR = window.Tracks, list = [];
   for (const f of T.feats || []) {
-    if (f.t === 'tren') {
+    if (f.t === 'levadizo') {
+      // las dos hojas del puente, cada una con su bisagra en la orilla; torres
+      // con contrapeso y luces rojas que titilan cuando se va a levantar
+      const half = f.len / 2, ancho = 2 * (ROAD + 26);
+      const hojaMat = lam({ color: 0x4a4e56 }), asfalto = lam({ color: 0x2e2f36 }), raya = lam({ color: 0xf2c230 });
+      const luces = [];
+      const hoja = (s, dir) => {
+        const p = pointAt(T, s), piv = new THREE.Group();
+        piv.position.set(p.x, 0, p.y); piv.rotation.order = 'YXZ';
+        piv.rotation.y = -Math.atan2(p.uy, p.ux) + (dir < 0 ? Math.PI : 0);
+        const base = mesh(['box', half, 14, ancho], hojaMat); base.position.set(half / 2, -6, 0); piv.add(base);
+        const top = mesh(['box', half - 4, 2, ancho - 40], asfalto); top.position.set(half / 2, 2, 0); piv.add(top);
+        const punta = mesh(['box', 10, 3, ancho - 40], raya); punta.position.set(half - 8, 3, 0); piv.add(punta);
+        for (const sg of [-1, 1]) { const b = mesh(['box', half, 10, 6], raya); b.position.set(half / 2, 7, sg * (ancho / 2 - 3)); piv.add(b); }
+        root.add(piv);
+        // las torres de la bisagra, a los dos lados
+        for (const sg of [-1, 1]) {
+          const tw = mesh(['box', 70, 150, 60], lam({ color: 0x6a5a4a })); tw.position.set(p.x + p.nx * sg * (ancho / 2 + 40) - p.ux * dir * 20, 75, p.y + p.ny * sg * (ancho / 2 + 40) - p.uy * dir * 20); root.add(tw);
+          const luz = mesh(['sph', 12, 10, 8], bas({ color: 0xff2a1a })); luz.position.set(tw.position.x, 162, tw.position.z); root.add(luz); luces.push(luz);
+        }
+        return piv;
+      };
+      list.push({ f, kind: 'levadizo', A: hoja(f.s0, 1), B: hoja(f.s0 + f.len, -1), luces });
+    } else if (f.t === 'tren') {
       // las vías cruzan la calle y siguen por el campo; carteles y barreras a los costados
       const s = f.s0 + f.len / 2, p = pointAt(T, s);
       const ry = -Math.atan2(p.ny, p.nx);                       // a lo largo de las vías
@@ -2507,7 +3239,11 @@ function buildMovers(T, root, th) {
       root.add(o);
       list.push({ f, kind: 'barrera', palo, luz });
     } else if (f.t === 'roca') {
-      const o = mesh(['dod', f.r], lam({ color: 0x8a5a36 }));
+      // (en la nieve, lo que baja rodando es una bola del alud; si no, una piedra
+      // del color de la roca del lugar)
+      const kb = T.biome ? T.biomeKeys[T.biome[pointAt(T, f.s).seg]] : T.themeKey;
+      const nieve = kb === 'hielo' || kb === 'lago';
+      const o = mesh(nieve ? ['sph', f.r, 12, 8] : ['dod', f.r], lam({ color: nieve ? 0xf4f8fb : kb === 'valle' ? 0x7c7466 : 0x8a5a36 }));
       root.add(o);
       list.push({ f, kind: 'roca', o, p: pointAt(T, f.s) });
     } else if (f.t === 'grua') {
@@ -2540,7 +3276,12 @@ function updateMovers(t, time) {
   const TR = window.Tracks;
   for (const m of trackRefs.movers) {
     const f = m.f;
-    if (m.kind === 'tren') {
+    if (m.kind === 'levadizo') {
+      const lv = TR.levadizoAt(f, t);
+      m.A.rotation.z = m.B.rotation.z = lv.a * TR.LEV_ANG;
+      const on = lv.warn && (time * 3) % 1 < 0.5;
+      for (const l of m.luces) l.visible = on;
+    } else if (m.kind === 'tren') {
       const tr = TR.trenAt(f, t);
       m.tren.visible = tr.active;
       m.tren.position.set(m.p.x + m.p.nx * tr.x, hT(m.p.x + m.p.nx * tr.x, m.p.y + m.p.ny * tr.x), m.p.y + m.p.ny * tr.x);
@@ -4160,7 +4901,7 @@ const PARCELA = 2400;
 function trocear(root) {
   const grandes = [];
   root.traverse((o) => {
-    if (!o.isInstancedMesh || o.count <= 40) return;
+    if (!o.isInstancedMesh || o.count <= 40 || o.userData.vivo) return;   // (lo que se mueve no se parte)
     o.computeBoundingSphere();
     if (o.boundingSphere.radius > PARCELA) grandes.push(o);
   });
@@ -4381,6 +5122,7 @@ const R3D = {
     worldRoot.traverse((o) => { if (o.userData.esSombra) { o.castShadow = false; o.receiveShadow = false; } });
     // (las partes que se mueven de lo que se ve a lo lejos tampoco: su sombra quedaría quieta)
     for (const h of trackRefs.hitos || []) for (const o of h.mueve || []) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+    worldRoot.traverse((o) => { if (o.userData.vivo) o.castShadow = false; });
     trocearTerreno();
     trocear(worldRoot);
     sombraExt = 0; sombraSucia = true;
@@ -4599,6 +5341,7 @@ const R3D = {
     // en la pantalla de inicio (pista de fondo) también se mueven
     if (!W && trackRefs.movers.length) updateMovers(time, time);
     if (trackRefs.hitos) for (const h of trackRefs.hitos) if (h.anim) h.anim(time);
+    if (trackRefs.vivos) for (const f of trackRefs.vivos) f(time);
 
     updateParticles(S);
     updateSkids(S);

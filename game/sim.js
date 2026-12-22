@@ -5,7 +5,7 @@ const Common = require('../shared/common.js');
 
 const { ROAD, CURB, WALL, JUMP_H, RAMP_LEN, BRIDGE_FUNNEL, project, projectGlobal, pointAt,
   spanAt, forkHalf, holeGap, hazardAt, narrowHalf, smooth01, zoneK, zoneRoad, zoneWall, elevAt, trackWalls, onRamp,
-  trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt } = Tracks;
+  trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt, levadizoAt } = Tracks;
 const { GAMES, GAME_LIST, TEAMS, PAINT_CELL } = Common;
 const { COLORS, MODES, TARGETS, MAX_PLAYERS, VIEW_R, CAR_R, ITEM_LIST, ANTIS, ANTI_LIST, SPEEDS, GRIPS, SIZES,
   WAVE_R, WAVE_HIT, PHASES, F, INTRO_TIME } = Common;
@@ -99,7 +99,7 @@ function makeCar(W, p, x, y, a) {
     hold: 0, steerDir: 0, drift: 0,     // cuánto hace que mantiene el volante y cuánto se soltó la cola
     surf: 1, surfMax: 1,                // agarre y tope del piso que está pisando
     item: null, roll: 0, rollItem: null, turbo: 0, shield: 0, spin: 0, spinDir: 1, av: 0, invuln: 0, oilImm: 0,
-    anti: null, inv: 0, mud: 0, chk: 0, fog: 0, smk: 0,
+    anti: null, inv: 0, mud: 0, chk: 0, fog: 0, smk: 0, esp: 0,
     magnet: 0, bumper: 0, draft: 0,    // imán y rebote activos; rebufo (pegado atrás de otro)
     air: 0, airTot: 0, z: 0, cae: 0,            // salto: segundos en el aire y altura
     hp: 3, hitFlash: 0, sdT: 0, seg: 0, s: 0, prog: 0, offroad: false, warn: 0, heldT: 0, skid: false, brake: false,
@@ -136,6 +136,14 @@ function makeWorld(g, kind, idx, parts, game) {
   const order = [...parts].sort((a, b) => a.score - b.score || Math.random() - 0.5);
   if (!arena) {
     W.s0 = map.cum[map.startIdx];
+    // (en los mapas mega cada ronda larga en otra parte de la vuelta: si no, las
+    // rondas terminan antes de llegar a la mitad y lo de arriba no se ve nunca)
+    if (map.largadas && map.largadas.length) {
+      g.largada = g.largada || {};
+      const k = g.largada[idx] || 0;
+      W.s0 = map.cum[map.largadas[k % map.largadas.length]];
+      g.largada[idx] = k + 1;
+    }
     const lanes = [-84, -28, 28, 84];
     order.forEach((p, k) => {
       const row = Math.floor(k / 4), col = k % 4;
@@ -235,7 +243,7 @@ const MOTIVOS = {
 function eliminate(g, W, c, why) {
   if (!c.alive || W.over) return;
   if (W.cars.filter((x) => x.alive).length <= 1) { c.hp = Math.max(c.hp, 1); return; } // el último nunca muere
-  c.alive = false; c.item = null; c.roll = 0; c.anti = null; c.inv = c.mud = c.chk = c.fog = c.smk = 0;
+  c.alive = false; c.item = null; c.roll = 0; c.anti = null; c.inv = c.mud = c.chk = c.fog = c.smk = c.esp = 0;
   W.elimOrder.push(c);
   ev(g, { e: 'elim', id: c.p.id, x: r1(c.x), y: r1(c.y), c: c.color, h: c.z < -60 ? 1 : 0 });
   ev(g, { e: 'toast', text: `${c.name} ${MOTIVOS[why] || 'explotó'}`, c: c.color });
@@ -335,8 +343,11 @@ function useAnti(g, W, c) {
   if (!otros.length) return;                       // solo en la pista: no lo gasta
   c.anti = null;
   const def = ANTIS[a];
+  // con el espejo puesto, lo que tirás te rebota a vos (y el espejo se rompe)
+  const rebota = c.esp > 0;
+  if (rebota) c.esp = 0;
   let pegados = 0;
-  for (const t of otros) {
+  for (const t of rebota ? [c] : otros) {
     if (t.shield > 0) {
       t.shield = 0; t.invuln = 0.35;
       ev(g, { e: 'block', x: r1(t.x), y: r1(t.y) });
@@ -345,6 +356,7 @@ function useAnti(g, W, c) {
     if (a === 'invert') t.inv = def.time;
     else if (a === 'mud') t.mud = def.time;
     else if (a === 'fog') t.fog = def.time;
+    else if (a === 'espejo') t.esp = def.time;
     else t.chk = def.time;
     ev(g, { e: 'anti', id: t.p.id, k: a, x: r1(t.x), y: r1(t.y) });
     vibrate(g, t.p, [70, 50, 70, 50, 200]);
@@ -352,7 +364,8 @@ function useAnti(g, W, c) {
   }
   ev(g, { e: 'sfx', s: def.sfx });
   ev(g, { e: 'usa', k: 'anti', x: r1(c.x), y: r1(c.y) });
-  ev(g, { e: 'toast', text: pegados ? `${c.name} ${def.desc} a todos` : `${c.name} tiró ${def.name} pero todos tenían escudo`, c: c.color });
+  ev(g, { e: 'toast', text: rebota ? (pegados ? `🪞 A ${c.name} le rebotó ${def.name} en el espejo` : `🪞 A ${c.name} le rebotó ${def.name}, pero tenía escudo`)
+    : pegados ? `${c.name} ${def.desc} a todos` : `${c.name} tiró ${def.name} pero todos tenían escudo`, c: c.color });
   vibrate(g, c.p, 40);
 }
 
@@ -604,6 +617,8 @@ function tickTimers(g, c, dt) {
   c.mud = Math.max(0, c.mud - dt);
   c.chk = Math.max(0, c.chk - dt);
   c.fog = Math.max(0, c.fog - dt);
+  c.esp = Math.max(0, c.esp - dt);
+  if (c.crestaT > 0) c.crestaT -= dt;
   c.smk = Math.max(0, c.smk - dt);
   c.magnet = Math.max(0, c.magnet - dt);
   c.bumper = Math.max(0, c.bumper - dt);
@@ -631,6 +646,20 @@ function stepAir(g, c, dt) {
     vibrate(g, c.p, 30);
   }
   tickTimers(g, c, dt);
+}
+
+// La cresta de una loma del camino: pasada muy rápido, el piso "se va" y el auto
+// vuela un poco (más rápido / más cerrada la cresta, más lejos).
+// v² · curvatura tiene que pasar de CRESTA_G: a fondo, sólo en las lomas filosas.
+const CRESTA_G = 150;
+function volarCresta(g, c, ex) {
+  c.airTot = clamp(0.28 + ex * 0.0035, 0.28, 0.8);
+  c.air = c.airTot;
+  c.jumpH = clamp(14 + ex * 0.18, 14, 70);
+  c.z = 1; c.spin = 0; c.crestaT = c.airTot + 0.8;     // (que no vuelva a despegar al caer en la misma loma)
+  ev(g, { e: 'sfx', s: ex > 60 ? 'jump' : 'hop' });
+  if (ex > 60) ev(g, { e: 'jump', x: r1(c.x), y: r1(c.y) });
+  vibrate(g, c.p, 40);
 }
 
 const LOMA_H = 34;
@@ -780,7 +809,12 @@ function trackHazards(g, W, c, pr) {
       let ds = T.cum[j] - T.cum[i]; if (ds <= 0) ds += T.L;
       const pend = (T.alt[j] - T.alt[i]) / ds;         // + subiendo, - bajando
       const dir = c.vx * T.tx[i] + c.vy * T.ty[i] >= 0 ? 1 : -1;
-      c.surfMax *= clamp(1 - pend * dir * 2.2, 0.82, 1.14);
+      c.surfMax *= clamp(1 - pend * dir * 2.6, 0.78, 1.18);
+      // la cresta: si llegás muy rápido arriba de una loma, el auto se despega del piso
+      if (T.cresta && c.air <= 0 && !(c.crestaT > 0) && T.cresta[i] > 0) {
+        const sp = Math.hypot(c.vx, c.vy), ex = sp * sp * T.cresta[i] - CRESTA_G;
+        if (ex > 0) volarCresta(g, c, ex);
+      }
     }
     if (T.biome) c.surf *= (BIOME_GRIP[T.biomeKeys[T.biome[i]]] || 1) / (BIOME_GRIP[T.themeKey] || 1);
   }
@@ -860,6 +894,20 @@ function trackHazards(g, W, c, pr) {
     }
     if (f.t === 'post') {
       if (!air && Math.abs(holeGap(T, pr.s, f)) < f.r + CAR_R * 2) postHit(g, c, f);
+      continue;
+    }
+    if (f.t === 'levadizo') {
+      const d = spanAt(T, pr.s, f);
+      if (d < 0) continue;
+      const lv = levadizoAt(f, tt);
+      if (lv.a < 0.08) continue;
+      // la hoja levantada es una rampa: al llegar a la punta, despega
+      if (!air && d < lv.tip && d > lv.tip - 110) {
+        const sp = Math.hypot(c.vx, c.vy);
+        if (sp > 150) launch(g, c, sp, f.len - 2 * lv.tip + 40, JUMP_H * (0.7 + 0.6 * lv.a));
+      }
+      // entre las dos puntas, el canal
+      if (c.air <= 0 && d >= lv.tip && d <= f.len - lv.tip) { fallOut(g, W, c, f.fall, f.splash); return null; }
       continue;
     }
     if (f.t === 'water') {
@@ -1290,7 +1338,8 @@ function botThink(W, c, dt) {
   }
   if (c.anti) {
     b.antiT -= dt;
-    if (b.antiT <= 0) { inp.fire2 = true; b.antiT = rand(4, 8); }
+    // con el espejo puesto se lo guarda (casi siempre: alguno se olvida y se lo come)
+    if (b.antiT <= 0 && (c.esp <= 0 || Math.random() < 0.15)) { inp.fire2 = true; b.antiT = rand(4, 8); }
   }
 }
 
@@ -2398,6 +2447,7 @@ function snapshot(g) {
       if (hooked.has(c)) f |= F.HOOK;
       if (c.smk > 0) f |= F.SMOKE;
       if (c.fog > 0) f |= F.FOG;
+      if (c.esp > 0) f |= F.ESPEJO;
       if (c.magnet > 0) f |= F.MAGNET;
       if (c.bumper > 0) f |= F.BUMPER;
       if (c.draft > 0) f |= F.DRAFT;

@@ -371,6 +371,8 @@ const SFX = (() => {
     },
     zone() { if (ok('zone', 0.5)) { tone(330, 0.3, 'sine', 0.15, 660); tone(495, 0.3, 'sine', 0.1, 990, 0.1); } },
     potato() { if (ok('pot', 0.15)) { tone(240, 0.1, 'square', 0.16); tone(180, 0.18, 'square', 0.16, 0, 0.1); } },
+    // espejo: un brillo de vidrio que sube y tintinea
+    antiEspejo() { if (ok('aesp', 0.15)) { [0, 0.07, 0.14, 0.24].forEach((d, i) => tone(1200 + i * 380, 0.25, 'triangle', 0.1, 1800 + i * 400, d)); noise(0.2, 0.12, 6000, 2, 9000); } },
     antiFog() { if (ok('afog', 0.15)) { noise(1.2, 0.3, 400, 0.6, 200); tone(180, 0.9, 'sine', 0.1, 140); } },
     barrier() { if (ok('barr', 0.1)) { tone(220, 0.08, 'square', 0.16, 180); tone(220, 0.08, 'square', 0.16, 180, 0.12); noise(0.15, 0.3, 900, 1.5, 300, 0.05); } },
     smoke() { if (ok('smk', 0.1)) noise(0.9, 0.35, 1500, 0.7, 400); },

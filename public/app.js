@@ -1174,6 +1174,7 @@
     { k: 'mud', bit: F.MUD, icon: '🪣', col: '#7a5532', titulo: '¡TE EMBARRARON!', sub: 'El parabrisas está tapado de barro' },
     { k: 'choke', bit: F.CHOKE, icon: '🐌', col: '#5a6a3a', titulo: '¡MOTOR AHOGADO!', sub: 'Andás al 60 %' },
     { k: 'fog', bit: F.FOG, icon: '🌫️', col: '#6a7488', titulo: '¡NIEBLA!', sub: 'Sólo ves alrededor de tu auto' },
+    { k: 'espejo', bit: F.ESPEJO, icon: '🪞', col: '#3aa6b8', titulo: '¡ESPEJO!', sub: 'No tires anti-poderes: te rebotan a vos' },
   ];
   const antiDesde = {};      // cuándo empezó cada uno (para el cartel y la cuenta regresiva)
   function drawMyAntis(car, w, h, time) {
@@ -1571,12 +1572,13 @@
     lastItem = item;
   }
   let lastAnti = null;
-  function setAntiButton(anti) {
-    if (anti === lastAnti) return;
+  function setAntiButton(anti, esp) {
+    const k = anti ? anti + (esp ? '!' : '') : null;
+    if (k === lastAnti) return;
     const b = $('zG');
     if (!anti) { b.classList.remove('has'); $('zGi').textContent = '·'; $('zGl').textContent = ''; }
-    else { b.classList.add('has'); $('zGi').textContent = ANTIS[anti].icon; $('zGl').textContent = ANTIS[anti].name; }
-    lastAnti = anti;
+    else { b.classList.add('has'); $('zGi').textContent = ANTIS[anti].icon; $('zGl').textContent = esp ? '🪞 ¡te rebota!' : ANTIS[anti].name; }
+    lastAnti = k;
   }
   let pillText = '';
   function updateDomHud() {
@@ -1588,13 +1590,14 @@
       if (mine) {
         document.documentElement.style.setProperty('--c', mine.color.hex);
         setItemButton(mine.alive ? mine.item : null);
-        setAntiButton(mine.alive ? mine.anti : null);
+        setAntiButton(mine.alive ? mine.anti : null, !!(mine.f & F.ESPEJO));
         marcarBotones(!!(mine.alive && (mine.f & F.INV)));
         if (!mine.alive && (W.phase === 'race')) pill = '💥 Quedaste eliminado · mirá cómo termina';
         else if (mine.alive && (mine.f & F.INV)) pill = '🔄 ¡Controles al revés!';
         else if (mine.alive && (mine.f & F.MUD)) pill = '🪣 Te embarraron el parabrisas';
         else if (mine.alive && (mine.f & F.CHOKE)) pill = '🐌 Motor ahogado';
         else if (mine.alive && (mine.f & F.FOG)) pill = '🌫️ Niebla: no ves más allá de tu auto';
+        else if (mine.alive && (mine.f & F.ESPEJO)) pill = '🪞 Espejo: si tirás un anti-poder, te rebota';
         else if (mine.alive && (mine.f & F.SMOKE)) pill = '💨 Estás adentro del humo';
         else if (W.tr && W.phase === 'race' && W.tr[0] > 0.8) pill = '⛈️ Aguacero: la calle es jabón';
         else if (W.tr && W.phase === 'race' && W.tr[3] > 0.7) pill = '🌬️ ¡Ráfaga! Contravolanteá';

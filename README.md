@@ -148,7 +148,17 @@ Se anuncia al empezar la ronda.
 - **Biomas:** el paisaje cambia a lo largo de la vuelta. Cambian el color del piso, la calle, las paredes, los árboles, el cielo y la luz, y también el agarre: en la nieve se patina más que en el pasto.
 - Cada uno tiene su música.
 
-En el lobby, en **Pistas**, el anfitrión elige si se corre en las chicas, en las grandes o en todas mezcladas.
+En el lobby, en **Pistas**, el anfitrión elige si se corre en las chicas, en las grandes, en las mega o en todas mezcladas.
+
+**Los mapas mega:** un lugar entero armado primero, con la calle pasando por adentro. La calle va cortada en la ladera (pared de roca de un lado, barranco del otro) y las horquillas quedan escalonadas en la montaña. Como una ronda no alcanza para recorrer toda la vuelta, **cada ronda larga en otro lugar del mapa**.
+
+| Pista | Qué tiene |
+| --- | --- |
+| Paso del Cóndor | Larga en la calle principal del pueblo del valle (manzanas, calles laterales, la plaza con la iglesia). Sale por el paso a nivel del tren, cruza el arroyo donde se cayó el puente y sube en horquillas por la cara sur de la montaña: troncos que perdió el camión de la tala, piedras que caen de la ladera, la nieve, un paso entre rocas. Arriba, el centro de esquí con el telesilla y un alud; el túnel que atraviesa el hombro de la montaña, el puente sobre la quebrada del río, la bajada rápida en escalones (con crestas donde se vuela), la represa sin baranda con el lago de un lado y el paredón del otro, las curvas del oeste por el bosque y la entrada al pueblo. |
+| Bahía Alta | De noche. Larga en la costanera, con el mar de un lado (rambla con palmeras) y la ciudad del otro. Entra al centro por el peaje y trepa la cuesta del cerro en escalones (en cada lomo se vuela, y justo pasando uno hay una obra), con el barrio colgado de la ladera y el teleférico arriba. En la cima, el parque y el túnel; después, el mirador sobre la ciudad y la bajada por el viaducto sobre el arroyo. Abajo, el puerto: el tren, contenedores, autoelevadores y el **puente levadizo** del canal. Termina con la punta del faro y el puente sobre la boca del canal. |
+| Barranca Roja | En el desierto. Larga en el pueblo minero de adobe de la meseta del oeste; cruza la vía del mineral y la llanura con lomas, llega al borde del cañón y baja en zigzag por la pared hasta el fondo. Abajo, la vega verde junto al río: un paso entre rocas con piedras que ruedan, el arroyo que baja de la pared (se salta) y un derrumbe. Cruza el río por el **puente colgante**, sube colgada de la pared del este y atraviesa un espolón por el túnel. En la meseta del este, la mina a cielo abierto con los camiones bajando por las terrazas y el camión que cruza la calle; vuelve al oeste por el **viaducto** que pasa a 300 de altura sobre el cañón. |
+
+**Puente levadizo:** cada tanto se levanta (antes titilan las luces rojas de las torres). Levantado, las dos hojas son rampas: el que llega rápido salta el canal; el que llega lento cae al agua.
 
 **Cornisas:** en las pistas grandes hay tramos que van por el borde de un precipicio, sin pared de ningún lado. Si te pasás de largo en una curva o te empujan, te caés al vacío y quedás afuera de la ronda.
 
@@ -194,6 +204,7 @@ tirarlos, le pegan a **todos** los demás autos a la vez.
 | 🪣 Barrazo | Les tapa el parabrisas de barro 4 segundos (barro opaco: no se ve a través) |
 | 🐌 Ahogo | Les ahoga el motor 4 segundos (anda al 60%) |
 | 🌫️ Niebla | Durante 5 segundos cada uno ve sólo un círculo chico alrededor de su auto |
+| 🪞 Espejo | Durante 6 segundos, si alguno tira un anti-poder, le rebota y le pega a él mismo (el espejo se rompe) |
 
 El 🛡️ escudo los para igual que a un misil. Cada auto muestra **en 3D, arriba del techo**, el
 power-up y el anti-poder que tiene guardados, así se ve de quién conviene cuidarse.
