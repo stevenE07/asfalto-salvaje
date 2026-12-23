@@ -131,7 +131,7 @@
       time: 0,
     };
     S.snaps = S.snaps.filter((s) => s.w === w.id);
-    S.cars.clear(); S.parts = []; S.skids = []; S.waves = []; S.missiles = []; S.mines = []; S.oils = []; S.hooks = [];
+    S.cars.clear(); S.parts = []; S.skids = []; S.waves = []; S.missiles = []; S.hielos = []; S.mines = []; S.oils = []; S.hooks = [];
     S.barriers = []; S.smokes = []; S.bombs = [];
     S.camInit = false; S.camZoomInit = false;
   }
@@ -184,6 +184,8 @@
     $('modes').innerHTML = Object.entries(MODES).map(([k, v]) => `<button class="ghost ${m.mode === k ? 'sel' : ''}" data-cmd="mode" data-v="${k}" ${cmd ? '' : 'disabled'}>${v.icon} ${v.name}</button>`).join('');
     $('targets').innerHTML = TARGETS.map((t) => `<button class="ghost ${m.target === t ? 'sel' : ''}" data-cmd="target" data-v="${t}" ${cmd ? '' : 'disabled'} style="min-width:58px">${t}</button>`).join('');
     $('speeds').innerHTML = SPEEDS.map((sp) => `<button class="ghost ${m.speed === sp.v ? 'sel' : ''}" data-cmd="speed" data-v="${sp.v}" ${cmd ? '' : 'disabled'}>${sp.icon} ${sp.name}</button>`).join('');
+    // (con un solo tamaño de pista, no hay nada que elegir)
+    $('sizes').parentElement.style.display = SIZES.length > 1 ? '' : 'none';
     $('sizes').innerHTML = SIZES.map((z) => `<button class="ghost ${(m.size || 'todos') === z.v ? 'sel' : ''}" data-cmd="size" data-v="${z.v}" ${cmd ? '' : 'disabled'}>${z.icon} ${z.name}</button>`).join('');
     $('grips').innerHTML = GRIPS.map((gp) => `<button class="ghost ${m.grip === gp.v ? 'sel' : ''}" data-cmd="grip" data-v="${gp.v}" ${cmd ? '' : 'disabled'}>${gp.icon} ${gp.name}</button>`).join('');
     $('modeDesc').textContent = MODES[m.mode].desc;
@@ -542,6 +544,9 @@
     // misiles
     const mb = new Map(b.m.map((m) => [m[0], m]));
     S.missiles = a.m.map((ma) => { const m2 = mb.get(ma[0]) || ma; return { id: ma[0], x: lerp(ma[1], m2[1], t), y: lerp(ma[2], m2[2], t), a: angLerp(ma[3], m2[3], t), z: lerp(ma[4] || 0, m2[4] || 0, t) }; });
+    // las bolas de hielo (age: para que el render las haga girar y titilar)
+    const hb = new Map((b.hi || []).map((m) => [m[0], m]));
+    S.hielos = (a.hi || []).map((ma) => { const m2 = hb.get(ma[0]) || ma; return { id: ma[0], x: lerp(ma[1], m2[1], t), y: lerp(ma[2], m2[2], t), z: lerp(ma[3] || 0, m2[3] || 0, t), age: lerp(ma[4] || 0, m2[4] || 0, t) }; });
     S.mines = cur.n.map(([id, x, y, fast, z]) => ({ id, x, y, fast, z: z || 0 }));
     S.oils = cur.o.map(([id, x, y, life, z]) => ({ id, x, y, life, r: 48, z: z || 0 }));
     S.barriers = (cur.br || []).map(([id, x, y, a, life, z]) => ({ id, x, y, a, life, z: z || 0 }));
@@ -575,7 +580,7 @@
   // Una explosión en 3D: la bola de fuego, el destello, el humo, la onda y la
   // mancha los dibuja el render (S.fx3d); acá van las lenguas de fuego que
   // suben, las chispas y los pedazos que vuelan y rebotan.
-  const FX_HEX = { turbo: 'ff8a1a', missile: 'ff4a3a', mine: 'ff3a3a', oil: 'ffb347', shield: '5fe8ff', barrier: 'ff4d4d', smoke: 'c8c8d0', chain: 'd6dde6', magnet: 'b98cff', bumper: 'ff5ca7', grapple: 'ffd34d', anti: '9a5cf6' };
+  const FX_HEX = { turbo: 'ff8a1a', missile: 'ff4a3a', mine: 'ff3a3a', oil: 'ffb347', shield: '5fe8ff', barrier: 'ff4d4d', smoke: 'c8c8d0', chain: 'd6dde6', magnet: 'b98cff', bumper: 'ff5ca7', hielo: '9adcff', grapple: 'ffd34d', anti: '9a5cf6' };
   // efecto 3D de otro tipo (teletransporte, uso de un poder, agua, vapor, polvo)
   function fx3(k, x, y, extra) {
     (S.fx3d || (S.fx3d = [])).push(Object.assign({ k, x, y, t: 0, seed: Math.random() * TAU }, extra));
@@ -633,8 +638,19 @@
         fx3('chispa', e.x, e.y, { k2: 'pick' });
         for (let i = 0; i < 10; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-260, 260), vy: rand(-260, 260), life: 0.4, max: 0.4, size: 3, drag: 3, color: pick(['#ffd34d', '#ff7a1a', '#ffffff']) });
         break;
+      case 'hielo': {
+        // la bola revienta: un anillo de escarcha que se abre, esquirlas y neblina helada
+        S.waves.push({ x: e.x, y: e.y, r: 20, max: e.r || 175, life: 0.4, hielo: true }); SFX.block(); S.shake = Math.max(S.shake, 0.3);
+        sparks(e.x, e.y, 26, '#bfefff');
+        fx3('chispa', e.x, e.y, { k2: 'block', big: true });
+        for (let i = 0; i < 34; i++) {
+          const an = (i / 34) * TAU + Math.random() * 0.2, v = (e.r || 175) / 0.5;
+          part({ k: 'smoke', x: e.x + Math.cos(an) * 20, y: e.y + Math.sin(an) * 20, z: 6, vx: Math.cos(an) * v * rand(0.6, 1), vy: Math.sin(an) * v * rand(0.6, 1), vz: rand(10, 50), dragZ: 2, life: rand(0.8, 1.4), max: 1.4, size: rand(14, 24), grow: 26, drag: 2.4, light: true, dust: '#d8f2ff' });
+        }
+        break;
+      }
       case 'wave': {
-        S.waves.push({ x: e.x, y: e.y, r: 20, max: WAVE_R, life: 0.45 }); SFX.wave(); S.shake = Math.max(S.shake, 0.35);
+        S.waves.push({ x: e.x, y: e.y, r: 20, max: e.mina ? 230 : WAVE_R, life: 0.45 }); SFX.wave(); S.shake = Math.max(S.shake, e.mina ? 0.6 : 0.35);
         // la onda levanta polvo a su paso
         const v = WAVE_R / 0.45;
         for (let i = 0; i < 40; i++) {

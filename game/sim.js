@@ -15,7 +15,7 @@ const ARENAS = Tracks.ARENA_DEFS.map(Tracks.buildArena);
 
 const TAU = Math.PI * 2;
 const DT = 1 / 60;
-const MAX_SPEED = 470, ACCEL = 500;
+const MAX_SPEED = 470, ACCEL = 390, ACCEL_CAIDA = 0.6;
 // rubber banding: el que viene atrás del primero anda hasta un 20% más rápido
 // (a RUBBER_D de distancia ya tiene todo el envión); el que puntea con mucha
 // ventaja, un poco menos. Así el pelotón se mantiene junto y nadie queda perdido.
@@ -98,7 +98,7 @@ function makeCar(W, p, x, y, a) {
     p, color: COLORS[p.color].hex, name: p.name, x, y, a, vx: 0, vy: 0, steer: 0, alive: true,
     hold: 0, steerDir: 0, drift: 0,     // cuánto hace que mantiene el volante y cuánto se soltó la cola
     surf: 1, surfMax: 1,                // agarre y tope del piso que está pisando
-    item: null, roll: 0, rollItem: null, turbo: 0, shield: 0, spin: 0, spinDir: 1, av: 0, invuln: 0, oilImm: 0,
+    item: null, roll: 0, rollItem: null, turbo: 0, shield: 0, spin: 0, oilT: 0, frz: 0, av: 0, invuln: 0, oilImm: 0,
     anti: null, inv: 0, mud: 0, chk: 0, fog: 0, smk: 0, esp: 0,
     magnet: 0, bumper: 0, draft: 0,    // imán y rebote activos; rebufo (pegado atrás de otro)
     air: 0, airTot: 0, z: 0, cae: 0,            // salto: segundos en el aire y altura
@@ -125,7 +125,7 @@ function makeWorld(g, kind, idx, parts, game) {
   const W = {
     id: ++g.wid, kind, idx, map, arena, items, speed: g.speed, game, dur: GAMES[game].dur || 0,
     cars: [], mines: [], oils: [], missiles: [], boxes: [], abox: [], hooks: [], waves: [],
-    barriers: [], smokes: [], bombs: [], chains: [],
+    barriers: [], smokes: [], bombs: [], chains: [], hielos: [],
     // lo propio de la pista: lluvia, viento, escarcha, franjas turbo, volcán, patinaje
     trait: arena ? null : map.trait, rain: 0, wind: null, frost: 0, nextEv: 0,
     windA: Math.random() * TAU, windF: 0, racha: false,
@@ -157,6 +157,18 @@ function makeWorld(g, kind, idx, parts, game) {
           if (hazardAt(map, s, lane)) continue;   // nada de cajas en el agua o en un pozo
           const pt = pointAt(map, s);
           W.boxes.push({ x: r1(pt.x + pt.nx * lane), y: r1(pt.y + pt.ny * lane), active: true, t: 0 });
+        }
+      }
+      // el premio por ir por el camino largo de un desvío: una fila de cajas por
+      // el medio del rodeo (el directo es más corto, pero tiene con qué chocarse)
+      for (const f of map.feats) {
+        if (f.t !== 'desvio') continue;
+        for (const u of [0.42, 0.58]) {
+          const d = f.len * u, dv = desvioAt(f, d), pt = pointAt(map, f.s0 + d);
+          for (const dl of [-38, 38]) {
+            const lat = f.sg * (dv.c + dl);
+            W.boxes.push({ x: r1(pt.x + pt.nx * lat), y: r1(pt.y + pt.ny * lat), active: true, t: 0 });
+          }
         }
       }
       // las cajas negras van salteadas entre las amarillas, más cerca del medio
@@ -229,21 +241,86 @@ function hit(g, W, c, kind, sx, sy) {
     ev(g, { e: 'block', x: r1(c.x), y: r1(c.y) });
     return false;
   }
+  // Nada de trompo armado: el golpe es un empujón aplicado donde pega, y lo que
+  // gira sale de ahí (un golpe de lleno atrás empuja derecho; uno en una punta
+  // te cruza). Los controles nunca se cortan: se puede contravolantear.
   if (kind === 'oil') {
-    c.spin = 0.85; c.oilImm = 1.4; c.invuln = 0.2;
+    // el aceite no gira el auto: le saca el agarre un rato (si ibas doblando o
+    // frenando, la cola se va sola)
+    c.oilT = OIL_T; c.oilImm = 1.4; c.invuln = 0.2;
     ev(g, { e: 'sfx', s: 'slip' });
     vibrate(g, c.p, 120);
   } else {
-    c.spin = kind === 'wave' ? 0.5 : 0.85; c.invuln = 0.9; c.hitFlash = 0.5;
-    const dx = c.x - sx, dy = c.y - sy, d = Math.hypot(dx, dy) || 1;
-    c.vx = c.vx * 0.25 + (dx / d) * 280; c.vy = c.vy * 0.25 + (dy / d) * 280;
+    c.spin = kind === 'wave' ? GOLPE_T * 0.7 : GOLPE_T; c.invuln = 0.9; c.hitFlash = 0.5;
+    empujon(c, sx, sy, kind === 'wave' ? 260 : 300);
     vibrate(g, c.p, [90, 40, 180]);
     if (W.game === 'battle') damage(g, W, c, 1);
     if (W.game === 'corona' && W.crown.holder === c) dropCrown(g, W);         // y la corona sale volando
   }
-  c.spinDir = Math.random() < 0.5 ? -1 : 1;
-  c.av = clamp(c.av + c.spinDir * rand(7, 10), -11, 11);
   return true;
+}
+// el auto como una caja (CAJA_L × CAJA_W, masa 1): el impulso J entra por el
+// punto de la carrocería más cercano a donde vino el golpe, apuntando al centro;
+// cambia la velocidad (J) y el giro (r × J / I)
+const CAJA_L = 24, CAJA_W = 11, CAJA_I = ((2 * CAJA_L) ** 2 + (2 * CAJA_W) ** 2) / 12;
+const GOLPE_T = 0.3, OIL_T = 1.0;
+function empujon(c, sx, sy, J, queda = 0.35) {
+  if (sx == null) { sx = c.x - Math.cos(c.a) * 30; sy = c.y - Math.sin(c.a) * 30; }
+  const ca = Math.cos(c.a), sa = Math.sin(c.a);
+  // dónde está la fuente, en ejes del auto (x adelante, y al costado)
+  const wx = sx - c.x, wy = sy - c.y, lx = wx * ca + wy * sa, ly = -wx * sa + wy * ca;
+  // el punto de la carrocería más cercano a la fuente (si está adentro, el borde más cercano)
+  let rx = clamp(lx, -CAJA_L, CAJA_L), ry = clamp(ly, -CAJA_W, CAJA_W);
+  if (Math.abs(lx) <= CAJA_L && Math.abs(ly) <= CAJA_W) {
+    if (CAJA_L - Math.abs(lx) < CAJA_W - Math.abs(ly)) rx = Math.sign(lx || 1) * CAJA_L; else ry = Math.sign(ly || 1) * CAJA_W;
+  }
+  // la dirección: desde la fuente hacia el centro del auto
+  let jx = -lx, jy = -ly; const d = Math.hypot(jx, jy) || 1; jx = (jx / d) * J; jy = (jy / d) * J;
+  // (la mayor parte de lo que traía se pierde en el golpe)
+  c.vx = c.vx * queda + jx * ca - jy * sa; c.vy = c.vy * queda + jx * sa + jy * ca;
+  c.av = clamp(c.av + (rx * jy - ry * jx) / CAJA_I, -11, 11);
+}
+// La explosión de una mina: una onda expansiva. Al que la pisó lo levanta (las
+// gomas quedan en el aire: pierde casi todo lo que traía y sale cruzado, girando
+// para el lado que le pegó la onda) y a los de alrededor los empuja para afuera,
+// más cuanto más cerca, con un golpe de costado si les pega en una punta.
+const MINA_R = 230;
+function explotar(g, W, x, y, z, pisa) {
+  ev(g, { e: 'wave', x: r1(x), y: r1(y), mina: 1 });
+  for (const o of W.cars) {
+    if (!o.alive || o.air > 0 || Math.abs((o.z || 0) - (z || 0)) > 40) continue;
+    const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy);
+    if (o !== pisa && d > MINA_R) continue;
+    if (o === pisa) {
+      if (!hit(g, W, o, 'mine', x, y)) continue;
+      // (la onda sale de abajo del auto: lo despide para un costado y lo hace trompear)
+      const ca = Math.cos(o.a), sa = Math.sin(o.a);
+      const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+      const lado = Math.abs(ly) > 2 ? Math.sign(ly) : (Math.random() < 0.5 ? -1 : 1);
+      o.vx = o.vx * 0.2 + (-sa * lado) * 330 + ca * Math.sign(lx || 1) * 90;
+      o.vy = o.vy * 0.2 + (ca * lado) * 330 + sa * Math.sign(lx || 1) * 90;
+      o.av = clamp(o.av + lado * (lx >= 0 ? -1 : 1) * rand(7, 10), -11, 11);
+      o.spin = GOLPE_T * 2;          // un rato largo con las gomas sueltas
+    } else {
+      const k = 1 - d / MINA_R;
+      if (d < MINA_R * 0.45) { hit(g, W, o, 'wave', x, y); continue; }
+      if (o.shield > 0) continue;
+      empujon(o, x, y, 120 + 260 * k, 0.85);
+    }
+  }
+}
+// El estallido de la bola de hielo: todos los que están en el área (también el
+// que la tiró, si está ahí) quedan congelados HIELO_T segundos. El escudo lo para.
+const HIELO_R = 175, HIELO_T = 2.4;
+function congelar(g, W, m) {
+  ev(g, { e: 'hielo', x: r1(m.x), y: r1(m.y), r: HIELO_R });
+  for (const c of W.cars) {
+    if (!c.alive || c.air > 0 || Math.abs(c.z - (m.z || 0)) > 40) continue;
+    if ((c.x - m.x) ** 2 + (c.y - m.y) ** 2 > (HIELO_R + CAR_R) ** 2) continue;
+    if (c.shield > 0) { c.shield = 0; c.invuln = 0.35; ev(g, { e: 'block', x: r1(c.x), y: r1(c.y) }); continue; }
+    c.frz = HIELO_T; c.spin = 0; c.oilT = 0;
+    vibrate(g, c.p, [60, 40, 160]);
+  }
 }
 function damage(g, W, c, n) {
   c.hp -= n; c.hitFlash = 0.5;
@@ -253,12 +330,12 @@ const MOTIVOS = {
   camera: 'quedó atrás', pozo: 'se tragó el pozo', agua: 'se fue al agua', vacio: 'se cayó al vacío',
   barranco: 'se cayó al barranco', lava: 'se derritió en la lava', hielo: 'se hundió en el agua helada',
   puente: 'se cayó del puente', barro: 'se hundió en el barro', arena: 'se lo tragó la arena', obra: 'se cayó en la obra',
-  plataforma: 'se cayó de la plataforma', bomba: 'explotó con la bomba', refugio: 'no llegó a una plataforma y se lo tragó la lava', lavaRef: 'lo tiraron de la plataforma a la lava',
+  plataforma: 'se cayó de la plataforma', bomba: 'explotó con la bomba', tren: 'lo arrolló el tren', refugio: 'no llegó a una plataforma y se lo tragó la lava', lavaRef: 'lo tiraron de la plataforma a la lava',
 };
 function eliminate(g, W, c, why) {
   if (!c.alive || W.over) return;
   if (W.cars.filter((x) => x.alive).length <= 1) { c.hp = Math.max(c.hp, 1); return; } // el último nunca muere
-  c.alive = false; c.item = null; c.roll = 0; c.anti = null; c.inv = c.mud = c.chk = c.fog = c.smk = c.esp = 0;
+  c.alive = false; c.frz = 0; c.item = null; c.roll = 0; c.anti = null; c.inv = c.mud = c.chk = c.fog = c.smk = c.esp = 0;
   W.elimOrder.push(c);
   ev(g, { e: 'elim', id: c.p.id, x: r1(c.x), y: r1(c.y), c: c.color, h: c.z < -60 ? 1 : 0 });
   ev(g, { e: 'toast', text: `${c.name} ${MOTIVOS[why] || 'explotó'}`, c: c.color });
@@ -269,15 +346,15 @@ function rollItem(W, c) {
   let w;
   const set = W.game && GAMES[W.game] && GAMES[W.game].items;
   if (set) return set[Math.floor(Math.random() * set.length)];   // cada minijuego tiene los suyos
-  if (W.arena) w = { missile: 4, mine: 3, oil: 2, shield: 2, wave: 3, turbo: 2, grapple: 2, barrier: 2, smoke: 2, swap: 1, bumper: 3 };
+  if (W.arena) w = { missile: 4, mine: 3, oil: 2, shield: 2, wave: 3, turbo: 2, grapple: 2, barrier: 2, smoke: 2, swap: 1, bumper: 3, hielo: 3 };
   else {
     const alive = W.cars.filter((x) => x.alive).sort((a, b) => b.prog - a.prog);
     const rank = alive.indexOf(c), n = alive.length;
     // la barrera, el humo y el rebote son para defenderse: le tocan más al que va adelante;
     // el intercambio y el gancho son para remontar: le tocan a los de atrás
     if (rank === 0) w = { mine: 3, oil: 3, shield: 3, wave: 1, turbo: 1, missile: 1, barrier: 3, smoke: 3, bumper: 3 };
-    else if (rank < n / 2) w = { turbo: 3, missile: 3, mine: 2, oil: 2, shield: 1, wave: 2, grapple: 2, barrier: 2, smoke: 2, bumper: 1, swap: 1 };
-    else w = { turbo: 4, missile: 3, wave: 2, shield: 1, grapple: 4, smoke: 1, swap: 3 };
+    else if (rank < n / 2) w = { turbo: 3, missile: 3, mine: 2, oil: 2, shield: 1, wave: 2, grapple: 2, barrier: 2, smoke: 2, bumper: 1, swap: 1, hielo: 3 };
+    else w = { turbo: 4, missile: 3, wave: 2, shield: 1, grapple: 4, smoke: 1, swap: 3, hielo: 3 };
   }
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   let r = Math.random() * total;
@@ -399,6 +476,14 @@ function useItem(g, W, c) {
       W.missiles.push({ id: ++g.oid, x: c.x + fx * 34, y: c.y + fy * 34, a: c.a, v: sp, owner: c, target: chooseMissileTarget(W, c), life: 2.8, age: 0, seg: c.seg, z: c.z });
       ev(g, { e: 'sfx', s: 'missile' }); break;
     }
+    case 'hielo': {
+      // la bola de hielo sale derecho para adelante (no busca a nadie) y revienta
+      // al tocar a alguien, una pared o a los ~900 de recorrido
+      const sp = Math.max(900, Math.hypot(c.vx, c.vy) + 430);
+      const T = W.map, lat = W.arena ? 0 : (c.x - T.xs[c.seg]) * -T.ty[c.seg] + (c.y - T.ys[c.seg]) * T.tx[c.seg];
+      W.hielos.push({ id: ++g.oid, x: c.x + fx * 34, y: c.y + fy * 34, a: c.a, v: sp, owner: c, life: 900 / sp, age: 0, seg: c.seg, z: c.z, lat: clamp(lat, -ROAD, ROAD) });
+      ev(g, { e: 'sfx', s: 'missile' }); break;
+    }
     case 'mine':
       // (lo que se deja tirado no se va solo: queda todo el torneo, hasta que alguien lo pisa)
       W.mines.push({ id: ++g.oid, x: c.x - fx * 38, y: c.y - fy * 38, owner: c, arm: 0.2, ownArm: 0.9, life: Infinity, z: c.z });
@@ -511,14 +596,27 @@ const BOT_DRIFT = 0.45;        // los bots no se tiran de cola del todo
 
 function stepCar(g, W, c, dt) {
   if (c.air > 0) { stepAir(g, c, dt); return; }
+  // congelado (la bola de hielo): sigue derecho a la velocidad que traía, sin
+  // volante, sin acelerador y sin freno; los choques y las paredes sí lo desvían
+  if (c.frz > 0) {
+    c.frz -= dt; c.av = 0; c.steer = 0; c.drift = 0; c.hold = 0;
+    if (W.wind) { c.vx += W.wind.x * dt; c.vy += W.wind.y * dt; }
+    c.x += c.vx * dt; c.y += c.vy * dt;
+    c.skid = false; c.brake = false;
+    tickTimers(g, c, dt);
+    return;
+  }
   const inp = c.p.input;
   let L = !!inp.l, R = !!inp.r, brake = !!inp.b;
   if (c.inv > 0) { const t = L; L = R; R = t; }   // anti-poder: izquierda va a la derecha
   // izquierda y derecha a la vez: frena del todo hasta quedar parado (para atrás sólo afloja)
   let parar = false;
   if (L && R) { brake = parar = true; L = R = false; }
-  const loose = c.spin > 0;              // sin control (trompo, aceite, misil)
-  if (loose) { L = R = brake = parar = false; c.spin -= dt; }
+  // (golpeado: las gomas se despegan un instante —agarran menos— pero el volante,
+  // el acelerador y el freno siguen andando; en el aceite, casi no agarran)
+  const golpe = c.spin > 0, aceite = c.oilT > 0;
+  if (golpe) c.spin -= dt;
+  if (aceite) c.oilT -= dt;
   const dirIn = (R ? 1 : 0) - (L ? 1 : 0);
   if (dirIn !== 0 && dirIn === c.steerDir) c.hold += dt;
   else { c.hold = dirIn ? dt : 0; c.steerDir = dirIn; }
@@ -573,8 +671,9 @@ function stepCar(g, W, c, dt) {
   if (brake && W.game === 'refugio' && W.ref.lava) max = 0;
   if (parar) max = 0;
   let aLon;
-  if (loose) aLon = -vLon * 1.5;
-  else if (vLon < max) aLon = ACCEL * (c.turbo > 0 ? 1.8 : 1);
+  // (el empuje cae a medida que se acerca al tope: arranca con fuerza pero los
+  // últimos km/h cuestan; de 0 al tope tarda ≈2 s en vez de ≈1)
+  if (vLon < max) aLon = ACCEL * (1 - ACCEL_CAIDA * clamp(vLon / Math.max(1, max), 0, 1)) * (c.turbo > 0 ? 1.8 : 1);
   else aLon = -(brake ? (patin ? 480 : 1100) : 420);
 
   // --- carga sobre cada eje: frenar carga el tren delantero, acelerar el trasero
@@ -582,9 +681,10 @@ function stepCar(g, W, c, dt) {
   const Fzr = 1 - Fzf;
 
   // --- neumáticos
-  const mu = W.grip * c.surf * (c.offroad ? 0.75 : 1) * (loose ? 0.38 : 1)
+  const mu = W.grip * c.surf * (c.offroad ? 0.75 : 1)
     * (1 - 0.3 * W.rain)                          // calle mojada (en el aguacero, mucho)
-    * (1 - 0.32 * W.frost);                       // la escarcha que va creciendo
+    * (1 - 0.32 * W.frost)                        // la escarcha que va creciendo
+    * (golpe ? 0.55 : 1) * (aceite ? 0.32 : 1);
   const steerAng = c.steer * MAX_STEER * clamp(1 - speed / 1500, 0.45, 1);
   const vRef = Math.max(70, Math.abs(vLon));
   const dir = vLon < -20 ? -1 : 1;
@@ -598,7 +698,7 @@ function stepCar(g, W, c, dt) {
   if (c.pushT > 0) c.pushT -= dt; else c.pushK = Math.max(0, (c.pushK || 0) - dt * 3);
   const suelta = c.pushT > 0 ? c.pushK : 0;
   const capF = MU_F * mu * GRIP * Fzf * grab * roll * (c.pushEnd > 0 ? 1 - 0.7 * suelta : 1);
-  const rearK = loose ? 1 : REAR_STABLE - REAR_DRIFT * c.drift;
+  const rearK = REAR_STABLE - REAR_DRIFT * c.drift;
   const capR = MU_R * rearK * mu * GRIP * Fzr * grab * roll * (c.pushEnd < 0 ? 1 - 0.75 * suelta : 1);
   const Fyf = clamp(-slipF / SLIP_F, -1, 1) * capF;
   const Fyr = clamp(-slipR / SLIP_R, -1, 1) * capR;
@@ -607,7 +707,7 @@ function stepCar(g, W, c, dt) {
   const cosS = Math.cos(steerAng);
   c.av += ((A_F * Fyf * cosS - A_R * Fyr) / YAW_I) * dt;
   // sin derrape el auto se endereza solo con más ganas
-  c.av -= c.av * (loose ? YAW_DAMP * 0.35 : YAW_DAMP * (1.5 - 0.8 * c.drift)) * (1 - 0.75 * suelta) * dt;
+  c.av -= c.av * (golpe ? YAW_DAMP * 0.5 : YAW_DAMP * (1.5 - 0.8 * c.drift)) * (1 - 0.75 * suelta) * dt;
   c.av = clamp(c.av, -11, 11);
   const aLat = Fyf * cosS + Fyr;
   vLon += (aLon + vLat * c.av) * dt;
@@ -619,7 +719,7 @@ function stepCar(g, W, c, dt) {
   c.vy = Math.sin(c.a) * vLon + Math.cos(c.a) * vLat;
   if (W.wind) { c.vx += W.wind.x * dt; c.vy += W.wind.y * dt; }   // la ráfaga te empuja de costado
   c.x += c.vx * dt; c.y += c.vy * dt;
-  c.skid = Math.abs(slipR) > 0.22 || Math.abs(slipF) > 0.3 || (brake && vLon > 220) || loose;
+  c.skid = Math.abs(slipR) > 0.22 || Math.abs(slipF) > 0.3 || (brake && vLon > 220) || golpe || aceite;
   c.brake = brake;
 
   tickTimers(g, c, dt);
@@ -983,10 +1083,13 @@ function chocarSolido(g, W, c, pr, S) {
   if (S.ef === 'tren') {
     // si el tren te agarró, te revolea para su lado
     if (c.invuln > 0) return;
+    // el tren no te empuja: te arrolla (el escudo te salva una vez: salís revoleado)
     const sg = Math.sign(S.vl);
-    hit(g, W, c, 'wave', c.x - pr.nx * sg * 60, c.y - pr.ny * sg * 60);
-    c.vx += pr.nx * S.vl * 0.5; c.vy += pr.ny * S.vl * 0.5;
     ev(g, { e: 'sfx', s: 'trainHit' });
+    if (!hit(g, W, c, 'wave', c.x - pr.nx * sg * 60, c.y - pr.ny * sg * 60)) { c.vx += pr.nx * S.vl * 0.6; c.vy += pr.ny * S.vl * 0.6; c.invuln = 0.8; return; }
+    c.vx += pr.nx * S.vl * 0.6; c.vy += pr.ny * S.vl * 0.6;
+    ev(g, { e: 'boom', x: r1(c.x), y: r1(c.y) });
+    eliminate(g, W, c, 'tren');
   } else if (S.ef === 'vehiculo') {
     // lo arrastra un poco (anda); de frente y rápido, un golpe de verdad
     const hx = Math.cos(S.a), hy = Math.sin(S.a);
@@ -1056,7 +1159,7 @@ function trackHazards(g, W, c, pr) {
   let limL = WALL - CAR_R * 0.8, limR = limL;
   c.surf = 1; c.surfMax = 1; c.roadL = ROAD; c.roadR = ROAD;
   const tt = W.raceStart ? W.time - W.raceStart : 0;     // tiempo de carrera: mueve trenes, pistones...
-  if (!c.air) c.z = elevAt(T, pr.s);       // arriba de un puente va más alto
+  if (!c.air) c.z = Tracks.sueloAt(T, pr.s, pr.lat, tt);   // el piso compartido (puentes, rampas, la hoja del levadizo)
   // el puente que pasa por encima de la pista no tiene baranda: si te pasás del
   // borde del tablero, te caés hasta el piso de abajo
   const elev = T.elev ? elevAt(T, pr.s) : 0;
@@ -1334,14 +1437,18 @@ const FRIC = 0.3;                      // agarre del roce de costado
 // que agarran, se oponen: si soltás, el auto se endereza).
 const PUSH_K = 14;       // qué tan fuerte se separan dos autos encimados (por unidad de encime, por segundo)
 const HIT_AV_MAX = 2.2;  // giro máximo que puede dejar un golpe seco (rad/s)
+// el que empuja con la trompa: cuánto de la reacción se lleva (1 = la mitad, como
+// iguales), cuánto más rápido se le sueltan las gomas al empujado y cuánto más gira
+const EMPUJA_W = 0.45, EMPUJA_SUELTA = 3, EMPUJA_GIRO = 1.6;
 
-function empujeEnPunta(c, rx, ry, nx, ny) {
+function empujeEnPunta(c, rx, ry, nx, ny, k = 1) {
   const fx = Math.cos(c.a), fy = Math.sin(c.a);
   const lon = rx * fx + ry * fy;                    // dónde lo tocan: + la trompa, - la cola
   const lat = Math.abs(nx * -fy + ny * fx);         // cuánto de costado es la fuerza
   if (Math.abs(lon) < 6 || lat < 0.45) return;
   c.pushT = 0.12; c.pushEnd = Math.sign(lon);
-  c.pushK = Math.min(1, (c.pushK || 0) + 0.018 * lat);   // empuje sostenido: cada vez se suelta más
+  c.pushT = 0.12 + 0.1 * (k - 1); c.pushEnd = Math.sign(lon);
+  c.pushK = Math.min(1, (c.pushK || 0) + 0.018 * lat * k);   // empuje sostenido: cada vez se suelta más
 }
 
 function carCollisions(g, W) {
@@ -1374,18 +1481,27 @@ function carCollisions(g, W) {
       // se corrige la mitad del encime de golpe; el resto es una fuerza de
       // empuje continua aplicada en el punto de contacto: mientras uno empuja
       // al otro, la empuja también de costado y lo va girando de a poco
-      a.x -= nx * ov * 0.5; a.y -= ny * ov * 0.5; b.x += nx * ov * 0.5; b.y += ny * ov * 0.5;
+      // ¿alguno está empujando? El que apoya la trompa y va hacia el otro más que
+      // el otro hacia él: ése gana (como si pesara más: casi no lo frena, y sus gomas
+      // no se sueltan) y al empujado se le suelta rápido la punta que le tocan
+      const lonA = rax * Math.cos(a.a) + ray * Math.sin(a.a), lonB = rbx * Math.cos(b.a) + rby * Math.sin(b.a);
+      const vaN = a.vx * nx + a.vy * ny, vbN = -(b.vx * nx + b.vy * ny);
+      const empA = lonA > BODY_OFF * 0.5 && vaN > 30 && vaN > vbN + 20;
+      const empB = !empA && lonB > BODY_OFF * 0.5 && vbN > 30 && vbN > vaN + 20;
+      const wa = empA ? 0.5 * EMPUJA_W : empB ? 1 - 0.5 * EMPUJA_W : 0.5, wb = 1 - wa;
+      a.x -= nx * ov * wa; a.y -= ny * ov * wa; b.x += nx * ov * wb; b.y += ny * ov * wb;
       // (sólo hasta que se estén separando a 80: el encime los aparta, no los lanza)
       const rv0 = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       const jp = clamp(ov * PUSH_K, 0, Math.max(0, (80 - rv0) / 2));   // velocidad que agrega este paso
-      a.vx -= nx * jp; a.vy -= ny * jp; b.vx += nx * jp; b.vy += ny * jp;
-      a.av = clamp(a.av + (rax * -ny * jp - ray * -nx * jp) / YAW_I, -11, 11);
-      b.av = clamp(b.av + (rbx * ny * jp - rby * nx * jp) / YAW_I, -11, 11);
+      const jpa = jp * 2 * wa, jpb = jp * 2 * wb;
+      a.vx -= nx * jpa; a.vy -= ny * jpa; b.vx += nx * jpb; b.vy += ny * jpb;
+      a.av = clamp(a.av + (rax * -ny * jpa - ray * -nx * jpa) / YAW_I * (empB ? EMPUJA_GIRO : 1), -11, 11);
+      b.av = clamp(b.av + (rbx * ny * jpb - rby * nx * jpb) / YAW_I * (empA ? EMPUJA_GIRO : 1), -11, 11);
       // empujado de costado por una punta (la trompa o la cola), las gomas de
       // esa punta se sueltan: si el otro sigue haciendo fuerza, el auto pega la
       // vuelta (como un toque de costado en la cola en la vida real)
-      empujeEnPunta(b, rbx, rby, nx, ny);
-      empujeEnPunta(a, rax, ray, -nx, -ny);
+      if (!empB) empujeEnPunta(b, rbx, rby, nx, ny, empA ? EMPUJA_SUELTA : 1);
+      if (!empA) empujeEnPunta(a, rax, ray, -nx, -ny, empB ? EMPUJA_SUELTA : 1);
       const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
       const rv = rvx * nx + rvy * ny;
       if (rv < 0) {
@@ -1395,8 +1511,8 @@ function carCollisions(g, W) {
         const rest = REST * smooth01((-rv - 40) / 260);
         const jn = ((-(1 + rest) * rv) / 2) * (W.trait === 'patin' ? 1.9 : 1) * (W.game === 'sumo' ? SUMO_HIT : W.game === 'refugio' && W.ref.lava ? REF_HIT : 1);
         // el escudo empuja más; el rebote, muchísimo (y el que lo tiene casi no se mueve)
-        const ka = (b.shield > 0 ? 1.9 : 1) * (b.bumper > 0 ? 2.8 : 1) * (a.bumper > 0 ? 0.35 : 1);
-        const kb = (a.shield > 0 ? 1.9 : 1) * (a.bumper > 0 ? 2.8 : 1) * (b.bumper > 0 ? 0.35 : 1);
+        const ka = 2 * wa * (b.shield > 0 ? 1.9 : 1) * (b.bumper > 0 ? 2.8 : 1) * (a.bumper > 0 ? 0.35 : 1);
+        const kb = 2 * wb * (a.shield > 0 ? 1.9 : 1) * (a.bumper > 0 ? 2.8 : 1) * (b.bumper > 0 ? 0.35 : 1);
         if ((a.bumper > 0 || b.bumper > 0) && -rv > 120) ev(g, { e: 'boing', x: r1(best.px), y: r1(best.py) });
         a.vx -= jn * nx * ka; a.vy -= jn * ny * ka;
         b.vx += jn * nx * kb; b.vy += jn * ny * kb;
@@ -1737,6 +1853,7 @@ function botWantsItem(W, c) {
       if (W.arena) return ahead < 700;
       { const T = W.map, j = (c.seg + 25) % T.N; return T.tx[c.seg] * T.tx[j] + T.ty[c.seg] * T.ty[j] > 0.9; }
     case 'missile': return ahead < 1100;
+    case 'hielo': return ahead < 700;
     case 'mine': case 'oil': case 'barrier': case 'smoke': return behind < 450;
     case 'wave': return near < 150;
     case 'grapple': return !!chooseHookTarget(W, c);   // no lo tira al aire
@@ -2309,6 +2426,30 @@ function stepWorld(g, W, dt) {
     }
   }
 
+  // bolas de hielo
+  for (let i = W.hielos.length - 1; i >= 0; i--) {
+    const m = W.hielos[i];
+    m.age += dt; m.life -= dt;
+    // (en la pista sigue la calle de a poco, como el misil que perdió el objetivo)
+    // (por el mismo carril por el que se tiró: no se va al medio de la calle)
+    if (!W.arena && m.age > 0.1) { const T = W.map, k = (m.seg + 10) % T.N, kx = T.xs[k] - T.ty[k] * m.lat, ky = T.ys[k] + T.tx[k] * m.lat; m.a = angNorm(m.a + clamp(angNorm(Math.atan2(ky - m.y, kx - m.x) - m.a), -2.2 * dt, 2.2 * dt)); }
+    m.x += Math.cos(m.a) * m.v * dt; m.y += Math.sin(m.a) * m.v * dt;
+    let boom = m.life <= 0;
+    if (!W.arena) {
+      const pr = project(W.map, m.x, m.y, m.seg, 10);
+      m.seg = pr.seg; m.z = elevAt(W.map, pr.s);
+      if (Math.abs(pr.lat) > (trackWalls(W.map, pr.s)[pr.lat < 0 ? 0 : 1] || WALL) - 4) boom = true;
+    } else {
+      const o = { x: m.x, y: m.y, vx: 0, vy: 0 };
+      arenaConstrain(o, W.map, 6, 0);
+      if (Math.abs(o.x - m.x) > 0.01 || Math.abs(o.y - m.y) > 0.01) boom = true;
+    }
+    for (const c of W.cars) {
+      if (!c.alive || (c === m.owner && m.age < 0.5) || Math.abs(c.z - (m.z || 0)) > 35) continue;
+      if ((c.x - m.x) ** 2 + (c.y - m.y) ** 2 < (CAR_R + 12) ** 2) { boom = true; break; }
+    }
+    if (boom) { congelar(g, W, m); W.hielos.splice(i, 1); }
+  }
   // misiles
   for (let i = W.missiles.length - 1; i >= 0; i--) {
     const m = W.missiles[i];
@@ -2357,7 +2498,7 @@ function stepWorld(g, W, dt) {
       if (c.air > 0) continue;                   // la mina no alcanza al que está volando
       if (c === m.owner ? m.ownArm > 0 : m.arm > 0) continue;
       if (Math.abs(c.z - m.z) > 30) continue;
-      if ((c.x - m.x) ** 2 + (c.y - m.y) ** 2 < (CAR_R + 13) ** 2) { hit(g, W, c, 'mine', m.x, m.y); boom = true; break; }
+      if ((c.x - m.x) ** 2 + (c.y - m.y) ** 2 < (CAR_R + 13) ** 2) { explotar(g, W, m.x, m.y, m.z, c); boom = true; break; }
     }
     for (const o of W.missiles) if ((o.x - m.x) ** 2 + (o.y - m.y) ** 2 < 24 * 24) boom = true;
     if (boom) { ev(g, { e: 'boom', x: r1(m.x), y: r1(m.y) }); W.mines.splice(i, 1); }
@@ -2537,20 +2678,44 @@ function trackTrait(g, W, dt) {
 
 function updateCamera(W, dt, live) {
   let leader = null, second = null;
-  for (const c of W.cars) {
-    if (!c.alive || c.cae > 0) continue;
-    if (!leader || c.prog > leader.prog) { second = leader; leader = c; }
-    else if (!second || c.prog > second.prog) second = c;
+  // (el que va por un atajo —en el aire o por el camino de tierra— no arrastra el
+  // círculo: si es el único, igual se lo sigue)
+  const enAtajo = (c) => c.atj || c.caeAt;
+  for (const pasada of [0, 1]) {
+    for (const c of W.cars) {
+      if (!c.alive || c.cae > 0 || (pasada === 0 && enAtajo(c))) continue;
+      if (!leader || c.prog > leader.prog) { second = leader; leader = c; }
+      else if (!second || c.prog > second.prog) second = c;
+    }
+    if (leader) break;
   }
   if (!leader) return;
   W.leader = leader;
   W.lead2 = second ? leader.prog - second.prog : 0;
   const look = 0.28 * W.shrink;
-  const tx = leader.x + leader.vx * look, ty = leader.y + leader.vy * look;
+  let tx = leader.x + leader.vx * look, ty = leader.y + leader.vy * look;
+  if (!W.arena && W.map && W.map.cum && !enAtajo(leader)) {
+    // el círculo sigue el recorrido, no al auto: va por el medio de la pista, a la
+    // altura del que va primero (y un poco adelante, según lo rápido que va). Así,
+    // en un desvío o en un lugar ancho, no se lleva puesto al que va por el otro lado
+    const T = W.map, p = pointAt(T, leader.s);
+    const vAl = Math.max(0, leader.vx * p.ux + leader.vy * p.uy);
+    const q = pointAt(T, leader.s + vAl * look);
+    tx = q.x; ty = q.y;
+  }
   const k = live ? Math.min(1, dt * 5) : Math.min(1, dt * 3);
   W.cam.x += (tx - W.cam.x) * k; W.cam.y += (ty - W.cam.y) * k;
 }
 
+// qué tan lejos del círculo está un auto, medido sobre el recorrido: su lugar en
+// la pista con el costado recortado a la calle común. En un desvío, en una plaza
+// ancha o en la otra rama de una isla cuenta como si fuera por la calle de siempre.
+function distRecorrido(W, c) {
+  const T = W.map;
+  if (!T || !T.cum || c.s == null) return Math.hypot(c.x - W.cam.x, c.y - W.cam.y);
+  const p = pointAt(T, c.s), lat = clamp((c.x - p.x) * p.nx + (c.y - p.y) * p.ny, -WALL, WALL);
+  return Math.hypot(p.x + p.nx * lat - W.cam.x, p.y + p.ny * lat - W.cam.y);
+}
 function rules(g, W, dt) {
   const t = W.time - W.raceStart;
   // los minijuegos con tiempo terminan cuando se acaba el reloj
@@ -2573,7 +2738,7 @@ function rules(g, W, dt) {
       // (el que va por un atajo se aleja del pelotón por un rato: no queda afuera
       // por eso; cuando vuelve a la calle se le cuenta lo que se ahorró)
       if (c.atj || c.caeAt || c.atjHasta > W.time) { c.warn = 0; continue; }
-      const d = Math.hypot(c.x - W.cam.x, c.y - W.cam.y);
+      const d = distRecorrido(W, c);
       c.warn = d > R - 130 ? 1 : 0;
       if (d > R + 10) out.push(c);
     }
@@ -2836,6 +3001,7 @@ function snapshot(g) {
       if (c.chk > 0) f |= F.CHOKE;
       if (hooked.has(c)) f |= F.HOOK;
       if (c.smk > 0) f |= F.SMOKE;
+      if (c.frz > 0) f |= F.HIELO;
       if (c.fog > 0) f |= F.FOG;
       if (c.esp > 0) f |= F.ESPEJO;
       if (c.magnet > 0) f |= F.MAGNET;
@@ -2847,6 +3013,7 @@ function snapshot(g) {
         ITEM_LIST.indexOf(c.roll > 0 ? 'roll' : c.item || ''), ANTI_LIST.indexOf(c.anti || ''), r1(c.z)];
     }),
     m: W.missiles.map((m) => [m.id, r1(m.x), r1(m.y), r2(m.a), r1(m.z || 0)]),
+    hi: W.hielos.map((m) => [m.id, r1(m.x), r1(m.y), r1(m.z || 0), r2(m.age)]),
     n: W.mines.map((m) => [m.id, r1(m.x), r1(m.y), m.life < 4 ? 1 : 0, r1(m.z)]),
     // (life puede ser infinita: en JSON eso sería null)
     o: W.oils.map((o) => [o.id, r1(o.x), r1(o.y), r2(Math.min(o.life, 99)), r1(o.z)]),

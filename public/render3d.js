@@ -32,6 +32,16 @@ const MARGEN_DECOR = 2600;   // hasta dónde, más allá del recorrido, hay cosa
 const LUZ_K = SOMBRA_CEL ? 16 : 40;
 const LUZ_P = Array.from({ length: LUZ_K }, () => new THREE.Vector4(0, -9999, 0, 0));
 const LUZ_C = Array.from({ length: LUZ_K }, () => new THREE.Vector4());
+// la zona: (centro x, centro z, radio, cuánto se oscurece afuera) y (color, brillo de la línea)
+const ZONA_P = new THREE.Vector4(0, 0, 1e9, 0), ZONA_C = new THREE.Vector4(1, 0.24, 0.24, 0);
+// (three.js clona los vectores de cada material al compilarlo: lo que se comparte de
+// verdad entre todos es un Float32Array plano, que no clona. Cada cuadro se copian
+// los vectores ahí: sin esto, las luces y la zona sólo llegaban a algunos materiales)
+const LUZ_PF = new Float32Array(LUZ_K * 4), LUZ_CF = new Float32Array(LUZ_K * 4), ZONA_F = new Float32Array(8);
+function subirUniformes() {
+  for (let i = 0; i < LUZ_K; i++) { LUZ_P[i].toArray(LUZ_PF, i * 4); LUZ_C[i].toArray(LUZ_CF, i * 4); }
+  ZONA_P.toArray(ZONA_F, 0); ZONA_C.toArray(ZONA_F, 4);
+}
 (() => {
   const DECL_V = '#include <common>\nvarying vec3 vWPd; varying vec3 vWNd;';
   const VERT = `#include <project_vertex>
@@ -45,6 +55,7 @@ const LUZ_C = Array.from({ length: LUZ_K }, () => new THREE.Vector4());
   const DECL_F = `#include <common>
 varying vec3 vWPd; varying vec3 vWNd;
 uniform vec4 uLuzP[${LUZ_K}]; uniform vec4 uLuzC[${LUZ_K}];
+uniform vec4 uZonaV[2];   // (en arreglo: así los materiales comparten los mismos vectores)
 float hashD(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnD(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hashD(i), hashD(i + vec2(1.0, 0.0)), f.x), mix(hashD(i + vec2(0.0, 1.0)), hashD(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -72,11 +83,21 @@ vec3 luzNoche(vec3 p, vec3 n) {
   return acc;
 }`;
   const DET = '#include <color_fragment>\n  diffuseColor.rgb *= detalleSup(vWPd, normalize(vWNd));';
-  const LUZ = '  outgoingLight += diffuseColor.rgb * luzNoche(vWPd, normalize(vWNd));\n#include <opaque_fragment>';
+  // la zona de eliminación se pinta en el sombreador de todo: el borde es una
+  // línea de luz que se apoya en lo que toque (terreno, calle, casas, autos,
+  // rocas) y afuera todo se oscurece. Así se "moldea" a cualquier cosa.
+  const ZONA = `
+  if (uZonaV[0].z < 1.0e8) {
+    float dZ = length(vWPd.xz - uZonaV[0].xy) - uZonaV[0].z;
+    float lineaZ = exp(-abs(dZ) / 8.0) + 0.4 * exp(-abs(dZ) / 45.0);
+    outgoingLight = outgoingLight * mix(1.0, 1.0 - uZonaV[0].w, smoothstep(0.0, 50.0, dZ)) + uZonaV[1].rgb * lineaZ * uZonaV[1].w;
+  }`;
+  const LUZ = '  outgoingLight += diffuseColor.rgb * luzNoche(vWPd, normalize(vWNd));' + ZONA + '\n#include <opaque_fragment>';
   for (const [k, conDetalle] of [['lambert', true], ['standard', false]]) {
     const L = THREE.ShaderLib[k];
-    L.uniforms.uLuzP = { value: LUZ_P };
-    L.uniforms.uLuzC = { value: LUZ_C };
+    L.uniforms.uLuzP = { value: LUZ_PF };
+    L.uniforms.uLuzC = { value: LUZ_CF };
+    L.uniforms.uZonaV = { value: ZONA_F };
     L.vertexShader = L.vertexShader.replace('#include <common>', DECL_V).replace('#include <project_vertex>', VERT);
     let f = L.fragmentShader.replace('#include <common>', DECL_F).replace('#include <opaque_fragment>', LUZ);
     if (conDetalle) f = f.replace('#include <color_fragment>', DET);
@@ -127,7 +148,12 @@ const _fwdLuz = new THREE.Vector3();
 let luzCerca = [];
 function ponerLuces(cx, cz, buscar) {
   let n = 0;
-  const put = (x, y, z, r, cr, cg, cb) => { if (n >= LUZ_K) return; LUZ_P[n].set(x, y, z, r); LUZ_C[n].set(cr, cg, cb, 0); n++; };
+  // (ninguna luz queda abajo del piso: si no, ilumina las cosas desde abajo y
+  // el piso, que la tiene de espaldas, queda oscuro: "la luz se mete bajo el piso")
+  const put = (x, y, z, r, cr, cg, cb, piso) => {
+    if (n >= LUZ_K) return;
+    LUZ_P[n].set(x, Math.max(y, (piso != null ? piso : hT(x, z)) + 18), z, r); LUZ_C[n].set(cr, cg, cb, 0); n++;
+  };
   // las explosiones (también de día, más suaves)
   const kFx = Math.max(0.45, nocheK);
   for (const l of luzFx) put(l.x, l.y, l.z, l.r, l.c[0] * kFx, l.c[1] * kFx, l.c[2] * kFx);
@@ -136,9 +162,11 @@ function ponerLuces(cx, cz, buscar) {
     for (const g of carObjs.values()) {
       if (!g.visible) continue;
       _fwdLuz.set(1, 0, 0).applyQuaternion(g.quaternion);
-      const k = nocheK;
-      put(g.position.x + _fwdLuz.x * 95, g.position.y + 24, g.position.z + _fwdLuz.z * 95, 210, 1.15 * k, 1.0 * k, 0.78 * k);
-      put(g.position.x - _fwdLuz.x * 34, g.position.y + 14, g.position.z - _fwdLuz.z * 34, 70, 0.5 * k, 0.05 * k, 0.04 * k);
+      const k = nocheK, sg = g.userData.segHaz;
+      const fx = g.position.x + _fwdLuz.x * 95, fz = g.position.z + _fwdLuz.z * 95;
+      const bx = g.position.x - _fwdLuz.x * 34, bz = g.position.z - _fwdLuz.z * 34;
+      put(fx, g.position.y + 24, fz, 210, 1.15 * k, 1.0 * k, 0.78 * k, pisoManejable(fx, fz, sg).h);
+      put(bx, g.position.y + 14, bz, 70, 0.5 * k, 0.05 * k, 0.04 * k, pisoManejable(bx, bz, sg).h);
     }
     // las fijas más cercanas al centro de la vista
     // (cuáles son las fijas más cercanas se busca cada tanto, no en cada cuadro)
@@ -164,7 +192,7 @@ let luces = [], faroles = [], lucesT = 0, nocheK = 0, lampFx = [], sombraExt = 0
 // dirección del sol. Las piezas que se superponen no se oscurecen dos veces
 // (la segunda no pasa la prueba de profundidad: están en el mismo plano).
 // (el esténcil marca lo ya sombreado: dos piezas, o dos autos, no suman oscuridad)
-const SOMBRA_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+const SOMBRA_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -100,
   stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
 const _mS = new THREE.Matrix4();
 function matSombra(h) {
@@ -552,6 +580,44 @@ function ribbon(T, d0, d1, h, color, onAt) {
   return m;
 }
 
+// Una tira del piso con colores por vértice: colorDe(i) es el color de la muestra
+// i; cada vértice toma el promedio de las muestras de alrededor (MEZCLA_N para
+// cada lado), corrido un poco según dónde está de costado (una onda): así el
+// cambio de una calle a otra es progresivo y con el borde irregular.
+const MEZCLA_N = 18;
+function ribbonMezcla(T, d0, d1, h, colorDe, onAt) {
+  const N = T.N, E = T.elev, pos = [], idx = [], col = [];
+  const base = new Float32Array(N * 3), c = new THREE.Color();
+  for (let i = 0; i < N; i++) { c.set(colorDe(i)); base[i * 3] = c.r; base[i * 3 + 1] = c.g; base[i * 3 + 2] = c.b; }
+  // promedio móvil (circular) de las muestras
+  const suave = new Float32Array(N * 3), W = MEZCLA_N, cnt = 2 * W + 1;
+  for (let ch = 0; ch < 3; ch++) {
+    let acc = 0;
+    for (let k = -W; k <= W; k++) acc += base[(((k % N) + N) % N) * 3 + ch];
+    for (let i = 0; i < N; i++) {
+      suave[i * 3 + ch] = acc / cnt;
+      acc += base[((i + W + 1) % N) * 3 + ch] - base[(((i - W) % N + N) % N) * 3 + ch];
+    }
+  }
+  const onda = (i, d) => Math.round(Math.sin(d / 47 + i * 0.21) * 4 + Math.sin(d / 23 - i * 0.37) * 2);
+  const colEn = (i, d) => { const k = ((((i + onda(i, d)) % N) + N) % N) * 3; col.push(suave[k], suave[k + 1], suave[k + 2]); };
+  const px = (i, d) => [T.xs[i] - T.ty[i] * d, T.ys[i] + T.tx[i] * d, E ? E[i] : 0];
+  const n = Math.max(1, Math.ceil(Math.abs(d1 - d0) / 30));
+  for (let i = 0; i < N; i++) {
+    if (onAt && !onAt(i)) continue;
+    const j = (i + 1) % N;
+    for (let k = 0; k < n; k++) {
+      const e0 = d0 + ((d1 - d0) * k) / n, e1 = d0 + ((d1 - d0) * (k + 1)) / n;
+      pushQuad(pos, idx, h, px(i, e0), px(i, e1), px(j, e1), px(j, e0));
+      colEn(i, e0); colEn(i, e1); colEn(j, e1); colEn(j, e0);
+    }
+  }
+  const m = new THREE.Mesh(flatGeometry(pos, idx, col), lam({
+    vertexColors: true, polygonOffset: true, polygonOffsetFactor: -Math.min(6, h), polygonOffsetUnits: -Math.round(h * 6),
+  }));
+  m.matrixAutoUpdate = false;
+  return m;
+}
 // Cajas repetidas a lo largo de la pista (cordones y muros)
 const eulS = new THREE.Euler();
 function stripBoxes(T, dists, every, grow, hgt, depth, y, colors, basic, skip) {
@@ -962,20 +1028,24 @@ function rampSolid(T, s0, len, up, st, S, a, b) {
     const ta = k / n, tb = (k + 1) / n;
     const sa = s0 + len * ta, sb = s0 + len * tb, ha = hAt(ta), hb = hAt(tb);
     S.quad(tp(T, sa, a, ha), tp(T, sa, b, ha), tp(T, sb, b, hb), tp(T, sb, a, hb), st.top[k % st.top.length]);
-    S.quad(tp(T, sa, a, Y_FILL), tp(T, sa, a, ha), tp(T, sb, a, hb), tp(T, sb, a, Y_FILL), st.side);
-    S.quad(tp(T, sa, b, Y_FILL), tp(T, sa, b, ha), tp(T, sb, b, hb), tp(T, sb, b, Y_FILL), st.side);
+    S.quad(tp(T, sa, a, pieRampa), tp(T, sa, a, ha), tp(T, sb, a, hb), tp(T, sb, a, pieRampa), st.side);
+    S.quad(tp(T, sa, b, pieRampa), tp(T, sa, b, ha), tp(T, sb, b, hb), tp(T, sb, b, pieRampa), st.side);
   }
   // la cara cortada que da al cauce
   const sEnd = up ? s0 + len : s0;
-  S.quad(tp(T, sEnd, a, Y_FILL), tp(T, sEnd, b, Y_FILL), tp(T, sEnd, b, RAMP_H), tp(T, sEnd, a, RAMP_H), st.side);
+  S.quad(tp(T, sEnd, a, pieRampa), tp(T, sEnd, b, pieRampa), tp(T, sEnd, b, RAMP_H), tp(T, sEnd, a, RAMP_H), st.side);
 }
+let pieRampa = Y_FILL;   // (hasta dónde bajan los costados de una rampa: con relieve, hasta el cauce)
 
 function buildJump(T, f, root, th) {
   const st = JUMP_STYLE[f.k] || JUMP_STYLE.rio;
   const rnd = rng(Math.round(f.s0));
-  if (f.band) bandGroup(f.band, st, root);
+  // (con relieve no hay franja pintada: abajo está el cauce de verdad, hondo,
+  // que sigue por el paisaje; las rampas bajan hasta él)
+  pieRampa = T.relieve ? -150 : Y_FILL;
+  if (f.band && !T.relieve) bandGroup(f.band, st, root);
   // el tramo exacto que falta de pista, del mismo color que el cauce
-  if (!st.sinFondo) root.add(ribbon(T, -(WALL + 10), WALL + 10, Y_FILL, st.fill, (i) => spanAt(T, T.cum[i], f) >= 0));
+  if (!st.sinFondo && !T.relieve) { const corte = ribbon(T, -(WALL + 10), WALL + 10, Y_FILL, st.fill, (i) => spanAt(T, T.cum[i], f) >= 0); if (st.agua || st.glow) liquido(corte.material, st.glow ? 'lava' : 'agua'); root.add(corte); }
   const S = Solid();
   const tramos = f.ramps.map((r) => [Math.max(-(ROAD + 8), r.lat - r.hw), Math.min(ROAD + 8, r.lat + r.hw)]);
   for (const [a, b] of tramos) rampSolid(T, f.ramp.s0, f.ramp.len, true, st, S, a, b);
@@ -994,11 +1064,23 @@ function buildJump(T, f, root, th) {
     const fuera = (i) => { const t = clamp(spanAt(T, T.cum[i], f.pad) / f.pad.len, 0, 1); return W2 + 70 * (1 - smooth01(t)); };
     const conAgua = [];
     // la orilla (tierra mojada) y el agua, de cada lado mientras quede agua
+    // (con relieve, el agua es la del cauce, abajo: acá sólo el borde del aterrizaje, con su pared)
+    if (T.relieve) {
+      const Sp = Solid(), n = 16;
+      for (let k = 0; k < n; k++) {
+        const da = (f.pad.len * k) / n, db = (f.pad.len * (k + 1)) / n, sa = f.pad.s0 + da, sb = f.pad.s0 + db;
+        const ba = window.Tracks.padBorde(f.pad, da), bb = window.Tracks.padBorde(f.pad, db);
+        if (ba[0] > -W2 + 2) Sp.quad(tp(T, sa, ba[0], pieRampa), tp(T, sa, ba[0], 1), tp(T, sb, bb[0], 1), tp(T, sb, bb[0], pieRampa), st.side);
+        if (ba[1] < W2 - 2) Sp.quad(tp(T, sb, bb[1], pieRampa), tp(T, sb, bb[1], 1), tp(T, sa, ba[1], 1), tp(T, sa, ba[1], pieRampa), st.side);
+      }
+      root.add(Sp.build());
+    } else {
     root.add(ribbonFn(T, (i) => -fuera(i) - 30, (i) => borde(i)[0] + 16, Y_BANK, st.bank, hay((i) => borde(i)[0] > -W2 + 2)));
     root.add(ribbonFn(T, (i) => borde(i)[1] - 16, (i) => fuera(i) + 30, Y_BANK, st.bank, hay((i) => borde(i)[1] < W2 - 2)));
     conAgua.push(ribbonFn(T, (i) => -fuera(i), (i) => borde(i)[0], Y_FILL, st.fill, hay((i) => borde(i)[0] > -W2 + 2)));
     conAgua.push(ribbonFn(T, (i) => borde(i)[1], fuera, Y_FILL, st.fill, hay((i) => borde(i)[1] < W2 - 2)));
     for (const m of conAgua) { if (st.agua || st.glow) liquido(m.material, st.glow ? 'lava' : 'agua'); root.add(m); }
+    }
     root.add(ribbonFn(T, lo, hi, 1.0, th.road, enPad));
     // (cuando la tierra firme ya pasa el asfalto: la banquina hasta la orilla)
     root.add(ribbonFn(T, (i) => borde(i)[0], () => -(ROAD + 8), 0.8, st.bank, hay((i) => borde(i)[0] < -(ROAD + 10))));
@@ -1398,7 +1480,8 @@ function buildBlocks(T, blocks, root, th) {
       const n = Math.max(2, Math.round(w / 70));
       for (let k = 0; k < n; k++) {
         const lat = la + (w * (k + 0.5)) / n;
-        boxes.push(at(T, s, lat, 12, { sx: f.len, sy: 24, sz: w / n - 6, ry: at(T, s, 0, 0).ry + (rnd() - 0.5) * 0.3, c: cols[k % 4] }));
+        // (encimados, sin huecos entre uno y otro: todo el bloque se choca)
+        boxes.push(at(T, s, lat, 12, { sx: f.len, sy: 24, sz: w / n + 6, ry: at(T, s, 0, 0).ry + (rnd() - 0.5) * 0.1, c: cols[k % 4] }));
         if (rnd() < 0.6) boxes.push(at(T, s, lat, 33, { sx: f.len * 0.8, sy: 18, sz: w / n - 14, ry: at(T, s, 0, 0).ry + (rnd() - 0.5) * 0.5, c: cols[(k + 1) % 4] }));
       }
       for (let k = 0; k < 3; k++) cyls.push(at(T, s - f.len / 2 - 10, la + rnd() * w, 4, { sx: 12, sy: 8, sz: 12, c: 0x1a1a1c }));
@@ -1793,8 +1876,11 @@ function buildZone(T, f, root, th) {
   const W = (d, sg) => zoneWall(f, d, sg), R = (d, sg) => zoneRoad(f, d, sg);
   // recorre el tramo de a "paso" dentro de la parte del lugar que ya pesa kMin
   const walk = (paso, kMin, fn) => { for (let d = paso / 2; d < f.len; d += paso) if (zoneK(f, d) >= kMin) fn(sOf(d), d); };
-  const piso = (color, h) => root.add(ribbonFn(T, (i) => -wlL(i) - 12, (i) => wlR(i) + 12, h, color, inSpan));
-  const calle = (color, h, onAt) => root.add(ribbonFn(T, (i) => -rdL(i), (i) => rdR(i), h, color, onAt || inSpan));
+  // (en las puntas el piso del lugar no corta derecho: se angosta en una lengua
+  // redondeada que se mete en la calle de antes, así el cambio es progresivo)
+  const lengua = (i) => Math.sqrt(Math.min(1, kk(i) * 1.8));
+  const piso = (color, h) => root.add(ribbonFn(T, (i) => (-wlL(i) - 12) * lengua(i), (i) => (wlR(i) + 12) * lengua(i), h, color, inSpan));
+  const calle = (color, h, onAt) => root.add(ribbonFn(T, (i) => -rdL(i) * lengua(i), (i) => rdR(i) * lengua(i), h, color, onAt || inSpan));
   const veredas = (color) => {
     root.add(ribbonFn(T, (i) => rdR(i), (i) => wlR(i) + 4, 3.0, color, inSpan));
     root.add(ribbonFn(T, (i) => -wlL(i) - 4, (i) => -rdL(i), 3.0, color, inSpan));
@@ -1826,6 +1912,7 @@ function buildZone(T, f, root, th) {
           if (libre(T, p.x + p.nx * lat, p.y + p.ny * lat, sOf(dm), WALL + 30 + dep / 2)) {
             const c = pal[Math.floor(rnd() * pal.length)];
             boxes.push(at(T, sOf(dm), lat, h / 2, { sx: A, sy: h, sz: dep, c }));
+            if (roof != null) detallesCasa(T, boxes, rnd, sOf(dm), lat, A, dep, h, c, false);
             if (roof != null) prisms.push(at(T, sOf(dm), lat, h + 11, { sx: (dep + 8) / 1.732, sy: A + 6, sz: 22, rz: Math.PI / 2, rx: -Math.PI / 2, c: roof }));
             else glow.push(at(T, sOf(dm), sg * (w + 5), h * 0.6, { sx: A * 0.7, sy: 5, sz: 2, c: tk === 'neon' ? NEON[Math.floor(rnd() * 3)] : 0xffd27a }));
           }
@@ -2678,6 +2765,12 @@ function buildTerrain(T) {
     const angosto = f.t === 'bridge' ? { s0: f.s0 + BRIDGE_FUNNEL - 20, len: f.len - 2 * BRIDGE_FUNNEL + 40 } : null;
     for (let i = 0; i < N; i++) if (spanAt(T, T.cum[i], f) >= 0) enPuente[i] = angosto && spanAt(T, T.cum[i], angosto) >= 0 ? 2 : 1;
   }
+  // (el corte de un salto, y el agua al costado del aterrizaje: abajo, el cauce
+  // de verdad, hondo; la calle de los dos lados queda como tablero)
+  if (T.relieve) for (const f of T.feats || []) {
+    if (f.t !== 'water' || f.k === 'techo' || f.solo) continue;
+    for (let i = 0; i < N; i++) if (spanAt(T, T.cum[i], f) >= 0 || (f.pad && spanAt(T, T.cum[i], f.pad) >= 0)) enPuente[i] = 2;
+  }
   // (enPuente 3: arriba de los techos —la parte plana de la zona—: el suelo queda
   // abajo, a nivel de la calle, y los edificios lo tapan)
   if (T.relieve) for (const f of T.feats || []) {
@@ -2986,10 +3079,12 @@ function buildLugares(T, root, Z, gap, deck, alto) {
 
   // ---- la calle de cada bioma (sin cordones de autódromo)
   const hay = (i) => !gap[i] && Z.k[i] < 0.5, ruta = (i) => !gap[i] && Z.k[i] < 0.15;
+  // (la calle, una sola para todos los biomas: donde uno se termina y empieza
+  // otro, los colores se mezclan de a poco y el borde ondula, no es una raya)
+  root.add(ribbonMezcla(T, -(ROAD + CURB), ROAD + CURB, 1.0, (i) => (CAMINO[keyOf(i)] || CAMINO.valle).road, hay));
   for (const key of T.biomeKeys || [T.themeKey]) {
     const C = CAMINO[key] || CAMINO.valle;
     const de = (fn) => (i) => keyOf(i) === key && fn(i);
-    root.add(ribbon(T, -(ROAD + CURB), ROAD + CURB, 1.0, C.road, de(hay)));
     if (C.edge) for (const sg of [-1, 1]) root.add(ribbon(T, sg > 0 ? ROAD - 14 : -(ROAD - 10), sg > 0 ? ROAD - 10 : -(ROAD - 14), 1.5, C.edge, de(ruta)));
     if (C.line) root.add(ribbon(T, -3, 3, 1.5, C.line, de((i) => ruta(i) && Math.floor(i / 3) % 2 === 0)));
     if (C.huella) for (const c of [-70, -46, 46, 70]) root.add(ribbon(T, c - 6, c + 6, 1.3, C.huella, de(ruta)));
@@ -3590,7 +3685,8 @@ function perfilRodar(T, pts, v, propio) {
     if (k > a) {
       const sube = suelo[k] - hr;
       if (pts[k].calle) { vz = sube / dt; hr = suelo[k]; alto0 = null; }
-      else if (k > c1 && (malo[k] || sube > 45)) { b = k - 1; break; }   // choca: se rompe
+      // (pasada la calle nunca rueda cuesta arriba: si el suelo sube, ahí se frena y se rompe)
+      else if (k > c1 && (malo[k] || sube > 6)) { b = k - 1; break; }   // choca: se rompe
       else if (alto0 == null && sube >= -26) { vz = sube / dt; hr = suelo[k]; }
       else {
         if (alto0 == null) { alto0 = hr; vz = Math.min(vz, 0); }
@@ -3700,6 +3796,32 @@ function ventanas(mat, noche) {
   }`);
   };
 }
+// los detalles de una casa (puerta con escalón y alero, ventanas con marco y
+// postigos, zócalo, chimenea), para las de la calle principal y las del pueblo
+function detallesCasa(T, boxes, rnd, s, lat, A, dep, h, c, seco) {
+    const sgn = Math.sign(lat) || 1, fr = lat - sgn * (dep / 2 + 0.8), osc = new THREE.Color(c).multiplyScalar(0.72).getHex();
+    boxes.push(at(T, s, lat, 2.5, { sx: A + 2, sy: 5, sz: dep + 2, c: osc }));
+    const pu = (rnd() - 0.5) * A * 0.4;
+    boxes.push(at(T, s + pu, fr, 12, { sx: 15, sy: 24, sz: 1.6, c: [0x5a3a22, 0x2a4a6a, 0x6a2a22, 0x3a5a3a][Math.floor(rnd() * 4)] }));
+    boxes.push(at(T, s + pu, lat - sgn * (dep / 2 + 4), 1, { sx: 22, sy: 2, sz: 8, c: 0x9a9690 }));
+    if (rnd() < 0.5) boxes.push(at(T, s + pu, lat - sgn * (dep / 2 + 6), 27, { sx: 26, sy: 2, sz: 12, c: osc }));
+    const nv = Math.max(1, Math.floor(A / 36)), vidrio = seco ? 0x4a5a6a : 0x6a8aa8;
+    for (let k = 0; k < nv; k++) {
+      const u = -A / 2 + (A * (k + 0.5)) / nv;
+      if (Math.abs(u - pu) < 18) continue;
+      boxes.push(at(T, s + u, fr - sgn * 0.2, h * 0.55, { sx: 15, sy: 15, sz: 1.2, c: 0xf4f0e8 }));       // el marco
+      boxes.push(at(T, s + u, fr - sgn * 0.6, h * 0.55, { sx: 11, sy: 11, sz: 1.2, c: vidrio }));
+      if (!seco && rnd() < 0.5) for (const q of [-1, 1]) boxes.push(at(T, s + u + q * 11, fr - sgn * 0.4, h * 0.55, { sx: 6, sy: 15, sz: 1.2, c: 0x3a6a4a }));
+    }
+    for (const q of [-1, 1]) {
+      // una ventana en cada costado
+      const ls = lat + (rnd() - 0.5) * dep * 0.3;
+      boxes.push(at(T, s + q * (A / 2 + 0.8), ls, h * 0.55, { sx: 1.2, sy: 13, sz: 13, c: 0xf4f0e8 }));
+      boxes.push(at(T, s + q * (A / 2 + 1.2), ls, h * 0.55, { sx: 1.2, sy: 9, sz: 9, c: vidrio }));
+    }
+    // la chimenea (en los techos a dos aguas)
+    if (!seco && rnd() < 0.6) boxes.push(at(T, s + (rnd() - 0.5) * A * 0.5, lat + sgn * dep * 0.15, h + 22, { sx: 9, sy: 22, sz: 9, c: 0x8a5a44 }));
+}
 // El pueblo, más allá de las casas que dan a la calle principal: manzanas con
 // casas de techo a dos aguas, calles que salen para los costados, jardines y
 // árboles, y la iglesia con su campanario frente a la plaza. (Se arma con
@@ -3719,6 +3841,7 @@ function buildPueblo(T, f, rnd) {
     if (!libre(T, x, z, s, WALL + 60 + dep / 2) || mojado(x, z)) return false;
     const c = paredes[Math.floor(rnd() * paredes.length)];
     boxes.push(at(T, s, lat, h / 2, { sx: A, sy: h, sz: dep, c }));
+    detallesCasa(T, boxes, rnd, s, lat, A, dep, h, c, seco);
     if (seco) {
       boxes.push(at(T, s, lat, h + 3, { sx: A + 4, sy: 6, sz: dep + 4, c: new THREE.Color(c).multiplyScalar(0.85).getHex() }));
       if (rnd() < 0.4) boxes.push(at(T, s + (rnd() - 0.5) * A * 0.5, lat, h + 14, { sx: 18, sy: 18, sz: 18, c: 0x8a8e94 }));
@@ -3904,10 +4027,19 @@ function buildMundo(T, root) {
     } else if (f.t === 'canon') {
       // el río, sólo donde no lo tapa la calle
       const pos = [], idx = [];
-      for (let k = 0; k < f.pts.length - 1; k++) {
+      // (la normal de cada punto es el promedio de sus dos tramos: el agua dobla
+      // en curva, sin cuñas ni huecos en los quiebres)
+      const nrm = f.pts.map((p, k) => {
+        const a = f.pts[Math.max(0, k - 1)], b = f.pts[Math.min(f.pts.length - 1, k + 1)];
+        const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+        return [-dy / l, dx / l];
+      });
+      for (let k = 0; k < (f.seco ? 0 : f.pts.length - 1); k++) {
         const [ax, ay, az] = f.pts[k], [bx, by, bz] = f.pts[k + 1], L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / 60);
         const ar = f.rio || f.w * 0.17;      // (el ancho del agua: el cañón puede ser mucho más ancho que el río)
-        const ux = (bx - ax) / L, uy = (by - ay) / L, wx = -uy * ar, wy = ux * ar;
+        // (el ancho respira un poco: un río no es una cinta pareja)
+        const anchoEn = (u) => ar * (0.85 + 0.3 * vnoise((ax + (bx - ax) * u) / 700, (ay + (by - ay) * u) / 700, 5));
+        const nAt = (u) => { const n0 = nrm[k], n1 = nrm[k + 1], x = n0[0] + (n1[0] - n0[0]) * u, y = n0[1] + (n1[1] - n0[1]) * u, l = Math.hypot(x, y) || 1, w = anchoEn(u); return [x / l * w, y / l * w]; };
         // (si el cauce baja de la montaña, el agua baja con él)
         const zAt = (u) => (az == null ? f.d : az + (bz - az) * u);
         for (let j = 0; j < n; j++) {
@@ -3929,10 +4061,12 @@ function buildMundo(T, root) {
             const cruce = (T.feats || []).some((g) => (g.t === 'bridge' || g.t === 'water' || g.t === 'viaducto' || g.t === 'levadizo') && spanAt(T, T.cum[ic], { s0: g.s0 - 20, len: g.len + 40 }) >= 0);
             if (!cruce && hT(T.xs[ic], T.ys[ic]) < Math.max(h0, h1) + 30) continue;
           }
-          pushQuad(pos, idx, 0, [x0 - wx, y0 - wy, h0],[x0 + wx, y0 + wy, h0], [x1 + wx, y1 + wy, h1], [x1 - wx, y1 - wy, h1]);
+          const [ax0, ay0] = nAt(j / n), [ax1, ay1] = nAt((j + 1) / n);
+          pushQuad(pos, idx, 0, [x0 - ax0, y0 - ay0, h0], [x0 + ax0, y0 + ay0, h0], [x1 + ax1, y1 + ay1, h1], [x1 - ax1, y1 - ay1, h1]);
         }
       }
-      if (pos.length) { const m = new THREE.Mesh(flatGeometry(pos, idx), lam({ color: 0x3a86c8 })); m.userData.fijo = true; liquido(m.material, 'agua'); root.add(m); }
+      // (un río de lava brilla solo: sin luz, con sus vetas que laten)
+      if (pos.length) { const m = new THREE.Mesh(flatGeometry(pos, idx), f.lava ? bas({ color: 0xff6a1a }) : lam({ color: 0x3a86c8 })); m.userData.fijo = true; liquido(m.material, f.lava ? 'lava' : 'agua'); root.add(m); }
       // donde el río pasa por debajo de la calle (y no es un cruce de la carrera),
       // un puente de piedra: los parapetos a los costados
       if (T.relieve) {
@@ -4037,8 +4171,12 @@ function buildMundo(T, root) {
       const cuerpo = instVivo(['box', 1, 1, 1], NA, lam({ color: 0xffffff }));
       const faros = instVivo(['box', 1, 1, 1], NA, bas({ color: 0xfff2c0 }));
       const cola = instVivo(['box', 1, 1, 1], NA, bas({ color: 0xff2a1a }));
-      autos.forEach((a, k) => cuerpo.setColorAt(k, new THREE.Color(a.c)));
-      root.add(cuerpo, faros, cola);
+      // (con cabina de vidrio, techo del color del auto y cuatro ruedas)
+      const cabina = instVivo(['box', 1, 1, 1], NA, lam({ color: 0x2a3440 }));
+      const techo = instVivo(['box', 1, 1, 1], NA, lam({ color: 0xffffff }));
+      const ruedas = instVivo(['box', 1, 1, 1], NA * 4, lam({ color: 0x18181a }));
+      autos.forEach((a, k) => { cuerpo.setColorAt(k, new THREE.Color(a.c)); techo.setColorAt(k, new THREE.Color(a.c)); });
+      root.add(cuerpo, faros, cola, cabina, techo, ruedas);
       vivos.push((t) => {
         autos.forEach((a, k) => {
           const L = a.tr.d1 - a.tr.d0, d = a.tr.d0 + ((((a.u * L + t * a.v * a.dir) % L) + L) % L);
@@ -4046,11 +4184,18 @@ function buildMundo(T, root) {
           const x = a.tr.eje ? d : a.tr.c + off, z = a.tr.eje ? a.tr.c + off : d;
           const ry = a.tr.eje ? (a.dir > 0 ? 0 : Math.PI) : (a.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
           const fx = Math.cos(ry), fz = -Math.sin(ry), y = hT(x, z);
-          ponerInst(cuerpo, k, x, y + 9, z, ry, 34, 13, 17);
+          ponerInst(cuerpo, k, x, y + 7, z, ry, 34, 9, 17);
+          ponerInst(cabina, k, x - fx * 2, y + 14.5, z - fz * 2, ry, 18, 7, 15);
+          ponerInst(techo, k, x - fx * 2, y + 18.5, z - fz * 2, ry, 15, 1.5, 14);
+          for (let r = 0; r < 4; r++) {
+            const lo = r < 2 ? 11 : -11, la = r % 2 ? 8.6 : -8.6;
+            ponerInst(ruedas, k * 4 + r, x + fx * lo - fz * la, y + 4, z + fz * lo + fx * la, ry, 9, 8, 3);
+          }
           ponerInst(faros, k, x + fx * 17.5, Math.max(y, hT(x + fx * 17.5, z + fz * 17.5)) + 9, z + fz * 17.5, ry, 1.5, 4, 14);
           ponerInst(cola, k, x - fx * 17.5, Math.max(y, hT(x - fx * 17.5, z - fz * 17.5)) + 9, z - fz * 17.5, ry, 1.5, 4, 14);
         });
         cuerpo.instanceMatrix.needsUpdate = faros.instanceMatrix.needsUpdate = cola.instanceMatrix.needsUpdate = true;
+        cabina.instanceMatrix.needsUpdate = techo.instanceMatrix.needsUpdate = ruedas.instanceMatrix.needsUpdate = true;
       });
     }
   }
@@ -4502,28 +4647,65 @@ function buildMover(T, root, th, f, list, TR) {
       // las vías cruzan la calle y siguen por el campo; carteles y barreras a los costados
       const s = f.s0 + f.len / 2, p = pointAt(T, s);
       const ry = -Math.atan2(p.ny, p.nx);                       // a lo largo de las vías
-      const riel = lam({ color: 0x6a6a72 }), dur = lam({ color: 0x5a3a22 });
-      for (const off of [-22, 22]) {
-        const m = mesh(['box', f.ancho * 2 + 400, 4, 5], riel);
-        m.position.set(p.x + p.ux * off, 4, p.y + p.uy * off); m.rotation.y = ry; root.add(m);
+      // (los rieles en tramos cortos: cada uno se apoya en el terreno que tiene
+      // abajo, como los durmientes; uno solo de punta a punta quedaba en el aire
+      // o enterrado en las lomas)
+      const rieles = [];
+      for (const off of [-22, 22]) for (let a = -f.ancho - 200; a < f.ancho + 200; a += 40) {
+        rieles.push({ x: p.x + p.ux * off + p.nx * (a + 20), y: 4, z: p.y + p.uy * off + p.ny * (a + 20), ry, sx: 42, sy: 4, sz: 5, c: 0x6a6a72 });
       }
+      root.add(inst(['box', 1, 1, 1], rieles));
       const durm = [];
       for (let a = -f.ancho - 200; a <= f.ancho + 200; a += 40) durm.push({ x: p.x + p.nx * a, y: 1.5, z: p.y + p.ny * a, ry, sx: 12, sy: 3, sz: 70, c: 0x5a3a22 });
       root.add(inst(['box', 1, 1, 1], durm));
       const tren = new THREE.Group();
-      const colores = [0xc0392b, 0x2a5a8a, 0x2a5a8a, 0x3f8f4a, 0x2a5a8a];
-      for (let k = 0; k < 5; k++) {
-        const vag = mesh(['box', 190, k === 0 ? 70 : 60, 62], lam({ color: colores[k] }));
-        vag.position.set(-f.largo / 2 + 100 + k * 200, k === 0 ? 35 : 30, 0);
-        tren.add(vag);
-        const techo = mesh(['box', 190, 6, 66], lam({ color: 0x2a2a30 }));
-        techo.position.set(vag.position.x, k === 0 ? 73 : 63, 0); tren.add(techo);
-        // el fuelle entre vagón y vagón (el tren se choca entero, sin huecos)
-        if (k < 4) { const fu = mesh(['box', 14, 48, 50], lam({ color: 0x1e1e22 })); fu.position.set(vag.position.x + 100, 28, 0); tren.add(fu); }
+      // un carguero: la locomotora adelante (para donde va) y vagones de todo tipo
+      // —contenedores, tanques, tolvas con mineral—, cada uno con sus bogies y ruedas
+      const n = Math.max(3, Math.round(f.largo / 200)), fr = f.dir > 0 ? 1 : -1;
+      const gris = lam({ color: 0x2a2a30 }), negro = lam({ color: 0x141416 }), metal = lam({ color: 0x8a8e94 });
+      const pon = (geo, mat, x, y, z) => { const m = mesh(geo, mat); m.position.set(x, y, z); tren.add(m); return m; };
+      for (let k = 0; k < n; k++) {
+        const x = fr * (f.largo / 2 - 100 - k * 200);
+        // el chasis, los bogies y las ruedas (las de los dos costados)
+        pon(['box', 201, 10, 58], gris, x, 14, 0);
+        for (const bx of [-62, 62]) {
+          pon(['box', 44, 10, 50], negro, x + bx, 8, 0);
+          for (const wx of [-14, 14]) for (const wz of [-27, 27]) { const r = pon(['cyl', 8, 8, 4, 10], metal, x + bx + wx, 8, wz); r.rotation.x = Math.PI / 2; }
+        }
+        if (k < n - 1) pon(['box', 16, 46, 50], negro, x - fr * 100, 32, 0);   // el fuelle (sin huecos)
+        if (k === 0) {
+          // la locomotora: capó largo, cabina con ventanas, faros y la franja de aviso
+          pon(['box', 200, 50, 60], lam({ color: 0xc0392b }), x, 38, 0);
+          pon(['box', 56, 30, 62], lam({ color: 0xa8302a }), x - fr * 50, 78, 0);
+          for (const z of [-31.5, 31.5]) pon(['box', 40, 14, 1.5], lam({ color: 0x2a3a4a }), x - fr * 50, 82, z);
+          pon(['box', 1.5, 14, 46], lam({ color: 0x2a3a4a }), x - fr * 22, 82, 0);
+          pon(['box', 2, 8, 60], lam({ color: 0xf2c230 }), x + fr * 96, 26, 0);
+          for (const z of [-18, 18]) pon(['sph', 5, 8, 6], bas({ color: 0xfff2c0 }), x + fr * 96, 50, z);
+          pon(['cyl', 7, 8, 20, 8], negro, x + fr * 40, 72, 0);
+          pon(['box', 70, 4, 50], metal, x + fr * 50, 64, 0);
+        } else {
+          const tipo = (k * 7 + Math.round(f.s0)) % 3;
+          if (tipo === 0) {
+            // contenedor con sus nervaduras
+            const col = [0xb5452f, 0x2f6db5, 0x3f8f4a, 0xd09a2a][(k + Math.round(f.s0)) % 4];
+            pon(['box', 196, 56, 58], lam({ color: col }), x, 42, 0);
+            for (let r = -4; r <= 4; r++) pon(['box', 3, 50, 59], lam({ color: new THREE.Color(col).multiplyScalar(0.8).getHex() }), x + r * 20, 44, 0);
+          } else if (tipo === 1) {
+            // tanque: el cilindro acostado, la pasarela y la boca de carga
+            const tq = pon(['cyl', 27, 27, 194, 14], lam({ color: 0xd8d8dc }), x, 46, 0); tq.rotation.z = Math.PI / 2;
+            pon(['box', 196, 22, 50], gris, x, 25, 0);
+            pon(['cyl', 8, 8, 8, 8], gris, x, 76, 0);
+            pon(['box', 180, 2, 6], gris, x, 72, 22);
+          } else {
+            // tolva abierta con el mineral asomando
+            pon(['box', 196, 46, 58], lam({ color: 0x5a4a3a }), x, 36, 0);
+            pon(['box', 176, 8, 50], lam({ color: 0x6a3a22 }), x, 60, 0);
+            for (const dx of [-50, 0, 50]) pon(['dod', 22], lam({ color: 0x7a4a2a, flatShading: true }), x + dx, 62, 0);
+          }
+        }
       }
-      const chim = mesh(['cyl', 10, 12, 30, 8], lam({ color: 0x1a1a1e }));
-      chim.position.set(-f.largo / 2 + 60, 85, 0); tren.add(chim);
       tren.rotation.y = ry;
+      for (const ch of tren.children) ch.userData.y0 = ch.position.y;   // (cada pieza sigue el terreno de su lado)
       root.add(tren);
       // barreras y luces a los dos lados de la calle (antes de las vías)
       const barreras = [], luces = [];
@@ -4588,12 +4770,43 @@ function buildMover(T, root, th, f, list, TR) {
       list.push({ f, kind: 'roca', os, p, perfil: perfilRoca(T, f, p, root, nieve ? 0xe8eef4 : kb === 'valle' ? 0x7c7466 : 0x8a5a36) });
     } else if (f.t === 'grua') {
       const o = new THREE.Group();
-      const cuerpo = mesh(['box', 60, 26, 44], lam({ color: 0xf2c230 })); cuerpo.position.y = 18;
-      const cabina = mesh(['box', 26, 22, 36], lam({ color: 0x2a2a30 })); cabina.position.set(-8, 42, 0);
-      // (el mástil, de ancho completo: entre la máquina y la carga no queda aire)
-      const mastil = mesh(['box', 8, 70, 46], lam({ color: 0x3a3a40 })); mastil.position.set(33, 35, 0);
-      const carga = mesh(['box', 40, 26, 50], lam({ color: 0xb5452f })); carga.position.set(56, 22, 0);
-      o.add(cuerpo, cabina, mastil, carga);
+      // el autoelevador: chasis amarillo con contrapeso atrás, cuatro ruedas, la
+      // jaula de protección con el operario sentado, el mástil de dos rieles con
+      // las uñas y, arriba, un pallet con cajas atadas; baliza naranja y faros.
+      // (todo adentro de la caja con la que se choca: de -30 a 76 de largo, ±25)
+      const amarillo = lam({ color: 0xf2c230 }), oscuro = lam({ color: 0x2a2a30 }), goma = lam({ color: 0x18181a }), acero = lam({ color: 0x5a5e66 });
+      const pz = (geo, mat, x, y, z) => { const m = mesh(geo, mat); m.position.set(x, y, z); o.add(m); return m; };
+      pz(['box', 52, 20, 40], amarillo, 0, 13, 0);                        // chasis
+      pz(['box', 14, 22, 42], lam({ color: 0xd8a820 }), -23, 22, 0);      // contrapeso
+      for (const z of [-15, 15]) pz(['box', 3, 2, 8], oscuro, -30, 26, z);
+      for (const [x, r] of [[-16, 9], [18, 11]]) for (const z of [-21, 21]) {
+        const w = pz(['cyl', r, r, 7, 12], goma, x, r, z); w.rotation.x = Math.PI / 2;
+        const l = pz(['cyl', r * 0.5, r * 0.5, 7.4, 8], acero, x, r, z); l.rotation.x = Math.PI / 2;
+      }
+      pz(['box', 18, 6, 20], oscuro, -4, 24, 0);                          // asiento
+      pz(['box', 4, 14, 18], oscuro, -12, 30, 0);
+      pz(['box', 10, 14, 12], lam({ color: 0x2f5a9a }), -4, 33, 0);       // el operario
+      pz(['sph', 5, 8, 6], lam({ color: 0xe8b890 }), -4, 44, 0);
+      pz(['sph', 5.4, 8, 6], lam({ color: 0xf2c230 }), -4, 46, 0);        // casco
+      pz(['cyl', 4, 4, 1.2, 10], oscuro, 8, 32, 0).rotation.z = 1.1;     // volante
+      for (const x of [-14, 14]) for (const z of [-17, 17]) pz(['box', 2.5, 34, 2.5], oscuro, x, 38, z);   // la jaula
+      pz(['box', 32, 2, 36], oscuro, 0, 55, 0);
+      for (let k = -2; k <= 2; k++) pz(['box', 32, 2.5, 1.5], amarillo, 0, 56.5, k * 7);
+      pz(['cyl', 3, 3, 4, 8], lam({ color: 0xff8a1a, emissive: 0xff6a00, emissiveIntensity: 0.8 }), 0, 59, 0);   // baliza
+      for (const z of [-12, 12]) pz(['sph', 2.5, 8, 6], bas({ color: 0xfff2c0 }), 26, 22, z);                     // faros
+      // el mástil: dos rieles, travesaños y el pistón; las uñas y el pallet con cajas
+      for (const z of [-20, 20]) pz(['box', 5, 72, 5], acero, 32, 36, z);
+      for (const y of [8, 36, 70]) pz(['box', 5, 3, 44], acero, 32, y, 0);
+      pz(['cyl', 2.5, 2.5, 50, 8], lam({ color: 0xc8ccd2 }), 32, 34, 0);
+      pz(['box', 4, 50, 46], oscuro, 35, 28, 0);                          // el respaldo de la carga (de ancho completo)
+      for (const z of [-14, 14]) pz(['box', 36, 2, 6], oscuro, 54, 8, z);
+      pz(['box', 40, 4, 48], lam({ color: 0x9a7a4a }), 56, 11, 0);
+      const cajas = [0xb5452f, 0xc8a070, 0xb08a58];
+      for (const [x, y, z, s, c] of [[46, 22, -12, 18, 1], [46, 22, 12, 18, 2], [66, 22, -12, 18, 2], [66, 22, 12, 18, 0], [56, 39, 0, 16, 1]]) {
+        pz(['box', s, s, s + 4], lam({ color: cajas[c] }), x, y, z);
+      }
+      pz(['box', 1.5, 34, 49], lam({ color: 0x2a2a30 }), 56, 26, 0).scale.set(1, 1, 1);   // la cinta que las ata
+      const cuerpo = o.children[0];
       root.add(o);
       list.push({ f, kind: 'grua', o, p: pointAt(T, f.s) });
     } else if (f.t === 'trafico') {
@@ -4643,7 +4856,15 @@ function updateMovers(t, time) {
     } else if (m.kind === 'tren') {
       const tr = TR.trenAt(f, t);
       m.tren.visible = tr.active;
-      m.tren.position.set(m.p.x + m.p.nx * tr.x, hT(m.p.x + m.p.nx * tr.x, m.p.y + m.p.ny * tr.x), m.p.y + m.p.ny * tr.x);
+      // (a la altura del cruce; cada vagón, sobre el terreno que tiene abajo: en
+      // una loma no flota ni se entierra, y en la calle va justo a la altura del choque)
+      const hC = hT(m.p.x, m.p.y);
+      m.tren.position.set(m.p.x + m.p.nx * tr.x, hC, m.p.y + m.p.ny * tr.x);
+      if (tr.active) for (const ch of m.tren.children) {
+        const a = tr.x + ch.position.x;
+        const k = smooth01((Math.abs(a) - WALL - 60) / 220);
+        ch.position.y = ch.userData.y0 + (k > 0 ? (hT(m.p.x + m.p.nx * a, m.p.y + m.p.ny * a) - hC) * k : 0);
+      }
       // barreras: bajan cuando viene el tren; luces que titilan
       const baja = tr.warn ? 1 : 0;
       for (const b of m.barreras) b.rotation.z += ((baja ? 0 : 1.35) - b.rotation.z) * 0.15;
@@ -5271,12 +5492,61 @@ function spawnHumoCrater(c) {
   _S.parts.push({ k: 'smoke', x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d, z: (c.z || 0) + 6, vx: Math.cos(a) * 12, vy: Math.sin(a) * 12, vz: 40 + Math.random() * 40, dragZ: 0.4, life: 1.6, max: 1.6, size: 12 + Math.random() * 8, grow: 30, drag: 1.2, dust: '#2c2622' });
 }
 
-function Pool(factory, inclinar) {
+// Lo que va en el piso (charcos, minas, cajas, marcas, sombras) tiene que verse
+// siempre entero, también en una subida, una loma o el borde de la calle:
+//  1. se mide el piso en 9 puntos debajo de su huella (con su tamaño de verdad):
+//     se inclina como el plano que forman y se levanta lo justo para que ningún
+//     punto del piso quede por encima (en una loma o un pozo, el plano solo no alcanza);
+//  2. se dibuja adelantado en profundidad, más que las capas del piso (calle,
+//     banquina, líneas), que también van adelantadas para ganarle al terreno: si
+//     no, en una pendiente esas capas tapan lo que está apenas arriba.
+const PISO_OFF = { polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -100 };
+function adelantarPiso(o) {
+  o.traverse((m) => { if (m.isMesh || m.isPoints) for (const mt of [].concat(m.material)) if (mt) Object.assign(mt, PISO_OFF); });
+}
+// radio de la huella (sin la escala): lo más lejos que llega algo del objeto, de costado
+function radioHuella(o) {
+  if (o.userData.r0 != null) return o.userData.r0;
+  let r = 1;
+  o.traverse((m) => {
+    if (!m.isMesh || !m.geometry) return;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    const bs = m.geometry.boundingSphere, sc = Math.max(Math.abs(m.scale.x), Math.abs(m.scale.z));
+    const off = m === o ? 0 : Math.hypot(m.position.x, m.position.z);
+    r = Math.max(r, off + bs.radius * sc);
+  });
+  return (o.userData.r0 = r);
+}
+const _MUESTRAS = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+// el piso debajo de (x, z) para algo de radio r: altura en el centro (ya levantada
+// lo necesario) y la pendiente (gx, gz) del plano que mejor lo apoya
+function apoyoPiso(x, z, r) {
+  const d = clamp(r, 18, 160), h0 = hT(x, z);
+  const gx = (hT(x + d, z) - hT(x - d, z)) / (2 * d), gz = (hT(x, z + d) - hT(x, z - d)) / (2 * d);
+  let lift = 0;
+  for (const [mx, mz] of _MUESTRAS) {
+    const dx = mx * d, dz = mz * d;
+    lift = Math.max(lift, hT(x + dx, z + dz) - (h0 + gx * dx + gz * dz));
+  }
+  // (y un poquito más cuanto más empinado: el terreno de verdad son triángulos)
+  return { h: h0 + lift + Math.min(6, (Math.abs(gx) + Math.abs(gz)) * 4), gx, gz };
+}
+function inclinarSegun(o, gx, gz) {
+  if (Math.abs(gx) + Math.abs(gz) < 0.004) return;
+  _nPiso.set(-gx, 1, -gz).normalize();
+  _qPiso.setFromUnitVectors(_arriba, _nPiso);
+  o.quaternion.premultiply(_qPiso);
+}
+// modo 'suma': la altura que trae es sobre el piso (se le suma el piso);
+// modo 'plano': ya trae la altura del piso de otro punto (el centro de una
+// explosión): se rehace con el piso de su propio lugar
+function Pool(factory, inclinar, modo) {
   const items = [];
   let used = 0;
+  const piso = inclinar || modo === 'plano';
   return {
     get() {
-      if (used >= items.length) { const o = factory(); items.push(o); dyn.add(o); }
+      if (used >= items.length) { const o = factory(); if (piso) adelantarPiso(o); items.push(o); dyn.add(o); }
       const o = items[used++];
       o.visible = true;
       // (los que se inclinan con el piso arrancan derechos cada cuadro: el que
@@ -5286,18 +5556,15 @@ function Pool(factory, inclinar) {
     },
     begin() { used = 0; },
     end() { for (let i = used; i < items.length; i++) items[i].visible = false; },
-    // los que se usaron en este cuadro, apoyados en el terreno y, si van en el
-    // piso, inclinados como él (si no, en una pendiente la mitad queda enterrada)
     alTerreno() {
       for (let i = 0; i < used; i++) {
         const o = items[i], x = o.position.x, z = o.position.z;
-        o.position.y += hT(x, z);
-        if (!inclinar) continue;
-        const d = 30, gx = (hT(x + d, z) - hT(x - d, z)) / (2 * d), gz = (hT(x, z + d) - hT(x, z - d)) / (2 * d);
-        if (Math.abs(gx) + Math.abs(gz) < 0.004) continue;
-        _nPiso.set(-gx, 1, -gz).normalize();
-        _qPiso.setFromUnitVectors(_arriba, _nPiso);
-        o.quaternion.premultiply(_qPiso);
+        if (!piso) { o.position.y += modo === 'plano' ? 0 : hT(x, z); continue; }
+        const r = Math.min(220, radioHuella(o) * Math.max(Math.abs(o.scale.x), Math.abs(o.scale.z)));
+        const A = apoyoPiso(x, z, r);
+        if (modo === 'plano') o.position.y = A.h + clamp(o.position.y - hT(x, z), 0, 4);
+        else o.position.y += A.h;
+        if (inclinar) inclinarSegun(o, A.gx, A.gz);
       }
     },
   };
@@ -5317,9 +5584,10 @@ function makeCar() {
   u.shadow = mesh(['circ', 28], bas({ color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false }));
   // (una malla con varias filas: cada cuadro se apoya en el piso que tiene
   // abajo, así en una loma o un pozo la luz sigue al suelo en vez de clavarse)
-  const gHaz = new THREE.PlaneGeometry(190, 110, 14, 4).rotateX(-Math.PI / 2).translate(24 + 95, 0, 0);
+  const gHaz = new THREE.PlaneGeometry(190, 110, 24, 8).rotateX(-Math.PI / 2).translate(24 + 95, 0, 0);
   u.hazBase = Float32Array.from(gHaz.attributes.position.array);
-  u.haz = new THREE.Mesh(gHaz, bas({ map: hazTexture(), color: 0xfff1c0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  u.hazCols = 25;
+  u.haz = new THREE.Mesh(gHaz, bas({ map: hazTexture(), color: 0xfff1c0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, ...PISO_OFF }));
   u.haz.frustumCulled = false;
   u.haz.visible = false;
   g.add(u.haz);
@@ -5431,6 +5699,18 @@ function makeCar() {
   u.bumper = mesh(['sph', 34, 14, 10], bas({ color: 0xff5ca7, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false }));
   u.bumper.position.y = 14;
   g.add(u.magnet, u.bumper);
+  // congelado (bola de hielo): el auto adentro de un bloque de hielo, con esquirlas
+  // pegadas y escarcha en el piso alrededor
+  u.hielo = new THREE.Group();
+  const hieloMat = lam({ color: 0xe2f6ff, transparent: true, opacity: 0.66, depthWrite: false, emissive: 0x3a8ab8, emissiveIntensity: 0.45, flatShading: true });
+  const bloque = mesh(['dod', 1], hieloMat); bloque.scale.set(36, 20, 24); bloque.position.y = 16; u.hielo.add(bloque);
+  for (let k = 0; k < 7; k++) {
+    const an = (k / 7) * TAU, sh = mesh(['cone', 4 + (k % 3), 16 + (k % 4) * 5, 5], hieloMat);
+    sh.position.set(Math.cos(an) * 30, 8 + (k % 2) * 10, Math.sin(an) * 18); sh.rotation.set(Math.sin(an) * 1.1, 0, -Math.cos(an) * 1.1); u.hielo.add(sh);
+  }
+  const escarcha = mesh(['circ', 44, 24], bas({ color: 0xe6f7ff, transparent: true, opacity: 0.45, depthWrite: false, ...PISO_OFF })); escarcha.rotation.x = -Math.PI / 2; escarcha.position.y = 1.5; u.hielo.add(escarcha);
+  u.hieloMat = hieloMat; u.hielo.visible = false;
+  g.add(u.hielo);
   // aro del equipo (fútbol) y la bomba de la papa caliente
   u.team = mesh(['ring', 30, 37], bas({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
   u.team.position.y = 2.2;
@@ -5483,6 +5763,17 @@ function setBadge(sprite, icon, ring) {
 }
 
 let _S = null;     // (el estado del cliente del cuadro actual: para avisar choques)
+let pistaViva = null, tCarrera = 0;   // (la pista armada y el tiempo de carrera: para el piso compartido)
+// el piso manejable de verdad en (x, z): el terreno (o el tablero) más lo que la
+// pista le suma ahí (puentes, rampas, la hoja del levadizo): Tracks.sueloAt, la
+// misma cuenta con la que la simulación apoya los autos
+function pisoManejable(x, z, hint) {
+  const T = pistaViva;
+  if (!T || !T.cum) return { h: hT(x, z), seg: hint };
+  const pr = window.Tracks.project(T, x, z, hint == null ? 0 : hint, hint == null ? T.N : 6);
+  const extra = Math.abs(pr.lat) < window.Tracks.WALL + 400 ? window.Tracks.sueloAt(T, pr.s, pr.lat, tCarrera) : 0;
+  return { h: hT(x, z) + extra, seg: pr.seg };
+}
 const _nAuto = new THREE.Vector3(), _qAuto = new THREE.Quaternion();
 const _mInv = new THREE.Matrix4(), _vHaz = new THREE.Vector3();
 // el haz de los faros: cada vértice va al piso que tiene abajo (en coordenadas del mundo)
@@ -5502,10 +5793,19 @@ function apoyarHaz(g, u, c) {
   _mInv.copy(g.matrixWorld).invert();
   const base = u.hazBase, pos = u.haz.geometry.attributes.position, arr = pos.array;
   const ca = Math.cos(c.a), sa = Math.sin(c.a);
+  // (el piso de la pista, no sólo el terreno: arriba de un puente o de la hoja
+  // del levadizo el haz va sobre el tablero, no abajo; cada fila arranca desde
+  // el tramo del auto y cada vértice busca cerca del anterior)
+  const s0 = pisoManejable(c.x, c.y, u.segHaz).seg;
+  u.segHaz = s0;
+  const fila = (u.hazCols || (u.hazCols = 15)) * 3;
+  let seg = s0;
   for (let i = 0; i < base.length; i += 3) {
+    if (i % fila === 0) seg = s0;
     const lx = base[i], lz = base[i + 2];
     const wx = c.x + lx * ca - lz * sa, wz = c.y + lx * sa + lz * ca;
-    _vHaz.set(wx, hT(wx, wz) + 2.2, wz).applyMatrix4(_mInv);
+    const p = pisoManejable(wx, wz, seg); seg = p.seg;
+    _vHaz.set(wx, p.h + 3, wz).applyMatrix4(_mInv);
     arr[i] = _vHaz.x; arr[i + 1] = _vHaz.y; arr[i + 2] = _vHaz.z;
   }
   pos.needsUpdate = true;
@@ -5597,11 +5897,13 @@ function updateCar(g, c, time, isMe) {
     const R = 60 + f * 560;
     r.scale.set(R, 1, R); r.material.opacity = 0.65 * (1 - f) + 0.05;
   });
+  u.hielo.visible = !!(c.f & F.HIELO);
+  if (u.hielo.visible) u.hieloMat.opacity = 0.66 + 0.08 * Math.sin(time * 7);
   u.bumper.visible = !!(c.f & F.BUMPER);
   if (u.bumper.visible) { const k = 1 + 0.18 * Math.abs(Math.sin(time * 9)); u.bumper.scale.set(k * 1.15, k * 0.8, k * 1.15); }
   u.warn.visible = !!(c.f & F.WARN);
   if (u.warn.visible) u.warn.material.opacity = 0.45 + 0.45 * Math.sin(time * 18);
-  u.spin.visible = !!(c.f & F.SPIN);
+  u.spin.visible = false;   // (sin estrellitas: el golpe se ve en cómo sale despedido el auto)
   if (u.spin.visible) u.spin.rotation.y = time * 6;
   u.mine.visible = false;          // (sin círculo alrededor del auto propio)
   u.team.visible = c.team != null;
@@ -5758,6 +6060,23 @@ function makeOil() {
   return m;
 }
 
+// la bola de hielo: un núcleo brillante adentro de una bola facetada con púas,
+// y un halo frío alrededor
+function makeHieloBola() {
+  const g = new THREE.Group(), b = new THREE.Group();
+  const cara = lam({ color: 0xd8f4ff, transparent: true, opacity: 0.85, emissive: 0x4aa8d8, emissiveIntensity: 0.6, flatShading: true });
+  b.add(mesh(['ico', 13, 1], cara));
+  b.add(mesh(['ico', 6, 1], bas({ color: 0xffffff })));
+  for (let k = 0; k < 8; k++) {
+    const sp = mesh(['cone', 3, 11, 5], cara), an = k * 2.399, el = Math.acos(1 - 2 * ((k + 0.5) / 8));
+    const d = new THREE.Vector3(Math.sin(el) * Math.cos(an), Math.cos(el), Math.sin(el) * Math.sin(an));
+    sp.position.copy(d).multiplyScalar(14); sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d); b.add(sp);
+  }
+  const halo = mesh(['sph', 22, 12, 8], bas({ color: 0x9adcff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+  g.add(b, halo);
+  g.userData = { b, halo };
+  return g;
+}
 function makeMissile() {
   const g = new THREE.Group();
   const body = mesh(['cyl', 5, 5, 26, 10], lam({ color: 0xeeeeee }));
@@ -6166,18 +6485,18 @@ function prepararFx() {
     nucleo: Pool(() => { const m = mesh(['ico', 1, 2], bas({ color: 0xffe27a, transparent: true, depthWrite: false })); m.renderOrder = 2; return m; }),
     bola: Pool(() => { const m = mesh(['ico', 1, 2], bas({ color: 0xff7a1a, transparent: true, depthWrite: false })); m.renderOrder = 1; return m; }),
     humo: Pool(() => mesh(['ico', 1, 1], lam({ color: 0x4a4440, transparent: true, depthWrite: false }))),
-    aro: Pool(() => mesh(['ring', 0.8, 1, 64], bas(add({ color: 0xffd9a0, side: THREE.DoubleSide })))),
+    aro: Pool(() => mesh(['ring', 0.8, 1, 64], bas(add({ color: 0xffd9a0, side: THREE.DoubleSide }))), false, 'plano'),
     pared: Pool(() => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), bas(add({ color: 0xfff0d0, map: pared, side: THREE.DoubleSide })));
       return m;
     }),
-    quemado: Pool(() => mesh(['circ', 1, 28], bas({ color: 0x14100e, transparent: true, depthWrite: false, map: glowTexture() }))),
+    quemado: Pool(() => mesh(['circ', 1, 28], bas({ color: 0x14100e, transparent: true, depthWrite: false, map: glowTexture() })), false, 'plano'),
     // para los poderes: luz que brilla (bolas, chispas), columnas de luz, marcas
     // brillantes en el piso y gotas/vapor con volumen
     brillo: Pool(() => mesh(['ico', 1, 2], bas(add({ color: 0xffffff })))),
     haz: Pool(() => new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 32, 1, true), bas(add({ color: 0xffffff, map: pared, side: THREE.DoubleSide })))),
-    marca: Pool(() => mesh(['circ', 1, 28], bas(add({ color: 0xffffff, map: glowTexture() })))),
-    anillo: Pool(() => mesh(['ring', 0.86, 1, 48], bas(add({ color: 0xffffff, side: THREE.DoubleSide })))),
+    marca: Pool(() => mesh(['circ', 1, 28], bas(add({ color: 0xffffff, map: glowTexture() }))), false, 'plano'),
+    anillo: Pool(() => mesh(['ring', 0.86, 1, 48], bas(add({ color: 0xffffff, side: THREE.DoubleSide }))), false, 'plano'),
     gota: Pool(() => mesh(['ico', 1, 1], lam({ color: 0xffffff, transparent: true, depthWrite: false }))),
     // chispas alargadas (se estiran en la dirección en que vuelan), astillas
     // que giran, y tramos de rayo
@@ -6196,7 +6515,7 @@ function fxLuz(x, y, z, int, color) {
 }
 const FX_COL = {
   turbo: 0xff8a1a, missile: 0xff4a3a, mine: 0xff3a3a, oil: 0xffb347, shield: 0x5fe8ff, barrier: 0xff4d4d,
-  smoke: 0xc8c8d0, chain: 0xd6dde6, magnet: 0xb98cff, bumper: 0xff5ca7, grapple: 0xffd34d, anti: 0x9a5cf6,
+  smoke: 0xc8c8d0, chain: 0xd6dde6, magnet: 0xb98cff, bumper: 0xff5ca7, hielo: 0x9adcff, grapple: 0xffd34d, anti: 0x9a5cf6,
   pick: 0xffd34d, apick: 0xb98cff, block: 0x7ff3ff, boing: 0xff5ca7,
 };
 // ---- teletransporte (intercambio): columna de luz que baja, anillos que giran
@@ -6463,6 +6782,7 @@ function updateFx3d(S, time) {
     }
   }
   for (const k in fxPools) fxPools[k].end();
+  if (TER) for (const k of ['quemado', 'marca', 'anillo', 'aro']) if (fxPools[k]) fxPools[k].alTerreno();
 }
 
 function updateParticles(S) {
@@ -6529,7 +6849,7 @@ function makeSkids() {
   }
   skidGeo.setIndex(new THREE.BufferAttribute(idx, 1));
   skidGeo.setDrawRange(0, 0);
-  skidMesh = new THREE.Mesh(skidGeo, bas({ color: 0x14121a, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
+  skidMesh = new THREE.Mesh(skidGeo, bas({ color: 0x14121a, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, ...PISO_OFF }));
   skidMesh.frustumCulled = false;
   return skidMesh;
 }
@@ -6557,17 +6877,11 @@ function updateSkids(S) {
 // ------------------------------------------------------------------ zona de eliminación
 // La zona viva es un círculo: afuera se oscurece todo y el borde se marca en rojo.
 function makeZone() {
+  // (el borde y lo de afuera oscuro los pinta el sombreador de cada material
+  // —ZONA_P / ZONA_C—: así se apoyan en todo lo que toquen. Acá queda la cortina)
   const g = new THREE.Group();
-  const dark = bas({ color: 0x0a0814, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
-  const afuera = mesh(['ring', 1, 42, 96], dark);   // radio interior 1: se escala al radio real
-  afuera.position.y = 3;
-  afuera.renderOrder = 2;
-  const line = bas({ color: 0xff3c3c, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-  const borde = mesh(['ring', 1, 1.014, 96], line);
-  borde.position.y = 4;
-  borde.renderOrder = 3;
-  // la cortina: una pared baja de luz sobre el borde, apoyada en el terreno, y
-  // su sombra en el piso (corrida para el lado contrario al sol)
+  // la cortina: una pared baja de luz sobre el borde, apoyada en el terreno. Es
+  // luz: no tira sombra ni la recibe
   const NZ = 128, pos = new Float32Array((NZ + 1) * 2 * 3), uv = new Float32Array((NZ + 1) * 2 * 2), idx = [];
   for (let k = 0; k <= NZ; k++) {
     uv.set([k / NZ * 24, 0, k / NZ * 24, 1], k * 4);
@@ -6579,17 +6893,11 @@ function makeZone() {
   gPared.setIndex(idx);
   const pared = new THREE.Mesh(gPared, bas({ color: 0xff3c3c, map: cortinaTex(), transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
   pared.frustumCulled = false;
-  const gSom = new THREE.BufferGeometry();
-  gSom.setAttribute('position', new THREE.BufferAttribute(new Float32Array((NZ + 1) * 2 * 3), 3));
-  gSom.setAttribute('uv', new THREE.BufferAttribute(uv.slice(), 2));
-  gSom.setIndex(idx);
-  const sombra = new THREE.Mesh(gSom, bas({ color: 0x000000, map: sombraBandaTex(), transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }));
-  sombra.frustumCulled = false;
-  g.add(afuera, borde, sombra, pared);
-  g.userData = { dark, line, afuera, borde, pared, sombra, NZ };
+  g.add(pared);
+  g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+  g.userData = { pared, NZ };
   return g;
-}
-// (la cortina: se desvanece hacia arriba, con vetas verticales que corren)
+}// (la cortina: se desvanece hacia arriba, con vetas verticales que corren)
 function cortinaTex() {
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
   const c = cv.getContext('2d');
@@ -6601,50 +6909,29 @@ function cortinaTex() {
   }
   const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; return t;
 }
-// (la sombra de la cortina: más oscura al pie, se borra hacia afuera)
-function sombraBandaTex() {
-  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 32;
-  const c = cv.getContext('2d'), gr = c.createLinearGradient(0, 32, 0, 0);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = gr; c.fillRect(0, 0, 4, 32);
-  return new THREE.CanvasTexture(cv);
-}
 
 function updateZone(S, time) {
   const W = S.world;
   const on = !!(W && !W.arena && W.camX != null);
   zoneGroup.visible = on;
-  if (!on) return;
+  if (!on) { ZONA_P.z = 1e9; return; }
   const sk = W.phase === 'race' ? W.shrink : 1;
   const R = VIEW_R * sk, cx = W.camX, cz = W.camY;
   const u = zoneGroup.userData;
-  u.dark.color.set(sk < 1 ? 0x2a0006 : 0x0a0814);
-  u.dark.opacity = sk < 1 ? 0.58 : 0.5;
-  const hz = TER ? camH : 0;
-  u.afuera.material.depthTest = u.borde.material.depthTest = !TER;
-  u.afuera.position.set(cx, 3 + hz, cz);
-  u.afuera.scale.set(R, 1, R);
-  u.line.color.set(sk < 1 ? 0xff3c3c : 0xffffff);
-  u.line.opacity = sk < 1 ? 0.55 + 0.4 * Math.sin(time * 10) : 0.22;
-  u.borde.position.set(cx, 4 + hz, cz);
-  const gordo = sk < 1 ? 1.022 : 1.011;
-  u.borde.scale.set(R, 1, R);
-  u.borde.geometry = geo(['ring', 1, gordo, 96]);
-  // la cortina y su sombra, vértice por vértice sobre el terreno
+  // (en todos los materiales: la línea del borde y la sombra de afuera)
+  ZONA_P.set(cx, cz, R, sk < 1 ? 0.62 : 0.5);
+  if (sk < 1) ZONA_C.set(1, 0.24, 0.24, 0.55 + 0.35 * Math.sin(time * 10)); else ZONA_C.set(0.7, 0.85, 1, 0.22);
+  // la cortina, vértice por vértice sobre el terreno
   const H = sk < 1 ? 46 + 8 * Math.sin(time * 6) : 30;
-  const P = u.pared.geometry.attributes.position, Q = u.sombra.geometry.attributes.position;
-  const sx = -SUN_DIR.x / SUN_DIR.y, sz = -SUN_DIR.z / SUN_DIR.y;      // (hacia dónde cae la sombra, por unidad de alto)
+  const P = u.pared.geometry.attributes.position;
   for (let k = 0; k <= u.NZ; k++) {
     const a = (k / u.NZ) * TAU, x = cx + Math.cos(a) * R, z = cz + Math.sin(a) * R, h = hT(x, z);
     P.setXYZ(k * 2, x, h + 1, z); P.setXYZ(k * 2 + 1, x, h + H, z);
-    const xs = x + sx * H, zs = z + sz * H;
-    Q.setXYZ(k * 2, x, h + 1.5, z); Q.setXYZ(k * 2 + 1, xs, hT(xs, zs) + 1.5, zs);
   }
-  P.needsUpdate = true; Q.needsUpdate = true;
+  P.needsUpdate = true;
   u.pared.material.color.set(sk < 1 ? 0xff3c3c : 0x9fd0ff);
   u.pared.material.opacity = sk < 1 ? 0.75 : 0.35;
   u.pared.material.map.offset.x = time * 0.15;
-  u.sombra.material.opacity = sk < 1 ? 0.34 : 0.22;
 }
 
 function updateSafe(S, time) {
@@ -6993,7 +7280,7 @@ const R3D = {
   ready: false,
   diagShader() {
     const progs = (renderer.info.programs || []).map((q) => q.name + ':' + (renderer.getContext().getShaderSource(q.program && renderer.getContext().getAttachedShaders(q.program)[1]) || '').includes('detalleSup'));
-    return { msArmar: R3D.msArmar, sombra: sun.shadow.mapSize.x, lib: THREE.ShaderLib.lambert.fragmentShader.includes('detalleSup'), activas: LUZ_P.filter((v) => v.w > 0).length, grupos: luzGrupos.length, nocheK, night, ej: LUZ_P.slice(0, 3).map((v) => [v.x, v.y, v.z, v.w].map(Math.round)), mat: (() => { let r = null; scene.traverse((o) => { if (!r && o.material && o.material.isMeshLambertMaterial && o.material.userData) r = Object.keys(o.material.uniforms || {}).length; }); return r; })() };
+    return { zona: ZONA_P.toArray().map(Math.round), zonaLib: THREE.ShaderLib.lambert.fragmentShader.includes('uZonaV'), msArmar: R3D.msArmar, sombra: sun.shadow.mapSize.x, lib: THREE.ShaderLib.lambert.fragmentShader.includes('detalleSup'), activas: LUZ_P.filter((v) => v.w > 0).length, grupos: luzGrupos.length, nocheK, night, ej: LUZ_P.slice(0, 3).map((v) => [v.x, v.y, v.z, v.w].map(Math.round)), mat: (() => { let r = null; scene.traverse((o) => { if (!r && o.material && o.material.isMeshLambertMaterial && o.material.userData) r = Object.keys(o.material.uniforms || {}).length; }); return r; })() };
   },
   // diagnóstico: las piedras y bolas que ruedan, cuadro a cuadro durante un rato:
   // cuánto quedan despegadas del suelo y cuánto saltan de un cuadro al otro
@@ -7060,6 +7347,8 @@ const R3D = {
     pools.mine = Pool(makeMine, true);
     pools.oil = Pool(makeOil, true);
     pools.missile = Pool(makeMissile, true);
+    pools.hieloBola = Pool(makeHieloBola);
+    pools.hieloEsq = Pool(() => mesh(['ico', 1, 0], lam({ color: 0xcdeeff, transparent: true, opacity: 0.85, emissive: 0x2a6a90, emissiveIntensity: 0.3, flatShading: true })));
     pools.wave = Pool(makeWave, true);
   pools.waveRoca = Pool(() => mesh(['tetra', 1], lam({ color: 0x6a625a, flatShading: true })));
   pools.waveHumo = Pool(() => mesh(['ico', 1, 1], lam({ color: 0xb4aa9a, transparent: true, depthWrite: false })));
@@ -7117,6 +7406,8 @@ const R3D = {
     applyTheme(desc.map.theme);
     luzFuentes = []; luzGrupos = []; luzCerca = [];
     const _t0 = performance.now();
+    pistaViva = desc.kind === 'arena' ? null : desc.map;
+    ZONA_P.z = 1e9;
     worldRoot = desc.kind === 'arena' ? buildArenaScene(desc.map) : buildTrackScene(desc.map, desc.decor);
     R3D.msArmar = Math.round(performance.now() - _t0);
     agruparLuces(desc.kind !== 'arena' ? desc.map : null);
@@ -7242,6 +7533,12 @@ const R3D = {
         const k = 0.7 + Math.random() * 0.6;
         o.userData.fire.scale.set(k, k, k);
       }
+      for (const hb of S.hielos || []) {
+        const o = pools.hieloBola.get(), u = o.userData;
+        o.position.set(hb.x, 18 + (hb.z || 0), hb.y);
+        u.b.rotation.set(hb.age * 9, hb.age * 6, 0);
+        u.halo.scale.setScalar(1 + 0.15 * Math.sin(time * 20 + hb.id));
+      }
       for (const b of S.barriers || []) {
         const o = pools.barrier.get();
         o.position.set(b.x, b.z || 0, b.y);
@@ -7264,7 +7561,8 @@ const R3D = {
         });
       }
       // ---- lo que se mueve en la pista, según el tiempo de carrera
-      if (trackRefs.movers.length) updateMovers(W.phase === 'intro' ? 0 : W.rt || 0, time);
+      tCarrera = W.phase === 'intro' ? 0 : W.rt || 0;
+      if (trackRefs.movers.length) updateMovers(tCarrera, time);
       // ---- minijuegos
       const gs = S.gs;
       // sumo: los chorros de vapor que avisan (el disco de adentro crece hasta llenar el círculo)
@@ -7401,7 +7699,7 @@ const R3D = {
         const a = clamp(w.life / 0.45, 0, 1), N = Math.min(64, Math.max(18, Math.round(w.r / 9)));
         for (let j = 0; j < N; j++) {
           const an = (j / N) * TAU + (w.x + w.y) * 0.01, x = w.x + Math.cos(an) * w.r, z = w.y + Math.sin(an) * w.r;
-          const p = pools.waveRoca.get(), sal = Math.sin((j * 1.7 + w.r * 0.05)) * 0.5 + 0.5;
+          const p = (w.hielo ? pools.hieloEsq : pools.waveRoca).get(), sal = Math.sin((j * 1.7 + w.r * 0.05)) * 0.5 + 0.5;
           p.position.set(x, 4 + sal * 18 * a, z);
           p.rotation.set(j + w.r * 0.03, j * 2.3, w.r * 0.02);
           p.scale.setScalar((5 + 6 * sal) * (0.4 + 0.6 * a));
@@ -7434,6 +7732,7 @@ const R3D = {
     updateFx3d(S, time);
     if (sombraSucia) { renderer.shadowMap.needsUpdate = true; sombraSucia = false; }
     renderer.info.autoReset = false; renderer.info.reset();   // (para medir el cuadro entero, con todas sus pasadas)
+    subirUniformes();
     if (composer) composer.render(); else renderer.render(scene, camera);
   },
 

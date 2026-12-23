@@ -25,10 +25,11 @@
     smoke: { icon: '💨', name: 'Humo' },        // una nube atrás: el que la cruza no ve nada
     swap: { icon: '🔀', name: 'Intercambio' },  // cambiás de lugar con el de adelante
     bumper: { icon: '🥊', name: 'Rebote' },     // durante un rato, el que te choca sale volando
+    hielo: { icon: '🧊', name: 'Bola de hielo' }, // se tira adelante y congela a los de alrededor: siguen derecho sin poder doblar
   };
   // Índices usados en las instantáneas de red (los nuevos van al final; los que se
   // sacaron del juego quedan en la lista para no correr los números)
-  const ITEM_LIST = ['', 'roll', 'turbo', 'missile', 'mine', 'oil', 'shield', 'wave', 'grapple', 'barrier', 'smoke', 'swap', 'chain', 'magnet', 'bumper'];
+  const ITEM_LIST = ['', 'roll', 'turbo', 'missile', 'mine', 'oil', 'shield', 'wave', 'grapple', 'barrier', 'smoke', 'swap', 'chain', 'magnet', 'bumper', 'hielo'];
 
   // Anti-poderes: se agarran en las cajas negras y le pegan a todos los demás (por eso duran poco).
   const ANTIS = {
@@ -52,11 +53,8 @@
   };
 
   // Velocidad de los autos, elegida por el anfitrión en el lobby
-  // el tamaño de las pistas de carrera
+  // el tamaño de las pistas de carrera (ahora todas son mega)
   const SIZES = [
-    { v: 'chico', name: 'Chicas', icon: '🏁' },
-    { v: 'grande', name: 'Grandes', icon: '🗺️' },
-    { v: 'mega', name: 'Mega', icon: '🏔️' },
     { v: 'todos', name: 'Todas', icon: '🎲' },
   ];
   const SPEEDS = [
@@ -109,7 +107,7 @@
   const F = {
     ALIVE: 1, SPIN: 2, SHIELD: 4, TURBO: 8, OFFROAD: 16, SKID: 32, WARN: 64, FLASH: 128, SHIELD_LOW: 256, BRAKE: 512,
     INV: 1024, MUD: 2048, CHOKE: 4096, HOOK: 8192, AIR: 16384, SMOKE: 32768, FOG: 65536,
-    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288, FALL: 1048576, ESPEJO: 2097152,
+    MAGNET: 131072, BUMPER: 262144, DRAFT: 524288, FALL: 1048576, ESPEJO: 2097152, HIELO: 4194304,
   };
 
   const api = {
