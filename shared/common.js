@@ -24,11 +24,10 @@
     barrier: { icon: '🚧', name: 'Barrera' },   // una valla atrás que corta media calle
     smoke: { icon: '💨', name: 'Humo' },        // una nube atrás: el que la cruza no ve nada
     swap: { icon: '🔀', name: 'Intercambio' },  // cambiás de lugar con el de adelante
-    chain: { icon: '⛓️', name: 'Cadena' },      // te encadenás al auto más cercano: tira de los dos
-    magnet: { icon: '🧲', name: 'Imán' },       // los que están cerca vienen hacia vos
     bumper: { icon: '🥊', name: 'Rebote' },     // durante un rato, el que te choca sale volando
   };
-  // Índices usados en las instantáneas de red (los nuevos van al final)
+  // Índices usados en las instantáneas de red (los nuevos van al final; los que se
+  // sacaron del juego quedan en la lista para no correr los números)
   const ITEM_LIST = ['', 'roll', 'turbo', 'missile', 'mine', 'oil', 'shield', 'wave', 'grapple', 'barrier', 'smoke', 'swap', 'chain', 'magnet', 'bumper'];
 
   // Anti-poderes: se agarran en las cajas negras y le pegan a todos los demás (por eso duran poco).

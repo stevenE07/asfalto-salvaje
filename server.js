@@ -174,7 +174,10 @@ setInterval(() => {
       flushMeta(room, false);
       room.lastMeta = now; room.wid = wid;
     }
-    if (g.world && now - room.lastSnap >= SNAP_MS) {
+    // (con margen: el bucle va de a 16,7 ms, y por una décima de menos la
+    // instantánea se iba al paso siguiente, a 50 ms: el cliente tenía que
+    // esperar más para que no se le trabe)
+    if (g.world && now - room.lastSnap >= SNAP_MS - 8) {
       room.lastSnap = now;
       broadcast(room, JSON.stringify(Sim.snapshot(g)));
     } else if (!g.world && g.events.length) {

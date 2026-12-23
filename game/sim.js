@@ -3,9 +3,9 @@
 const Tracks = require('../shared/tracks.js');
 const Common = require('../shared/common.js');
 
-const { ROAD, CURB, WALL, JUMP_H, RAMP_LEN, BRIDGE_FUNNEL, project, projectGlobal, pointAt,
+const { ROAD, CURB, WALL, JUMP_H, RAMP_LEN, RAMP_H, BRIDGE_FUNNEL, project, projectGlobal, pointAt,
   spanAt, forkHalf, holeGap, hazardAt, narrowHalf, smooth01, zoneK, zoneRoad, zoneWall, elevAt, trackWalls, onRamp,
-  trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt, levadizoAt } = Tracks;
+  trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt, levadizoAt, LEV_ANG, LEV_RAMPA, desvioAt, traficoAt, bolaAt } = Tracks;
 const { GAMES, GAME_LIST, TEAMS, PAINT_CELL } = Common;
 const { COLORS, MODES, TARGETS, MAX_PLAYERS, VIEW_R, CAR_R, ITEM_LIST, ANTIS, ANTI_LIST, SPEEDS, GRIPS, SIZES,
   WAVE_R, WAVE_HIT, PHASES, F, INTRO_TIME } = Common;
@@ -15,11 +15,11 @@ const ARENAS = Tracks.ARENA_DEFS.map(Tracks.buildArena);
 
 const TAU = Math.PI * 2;
 const DT = 1 / 60;
-const MAX_SPEED = 540, ACCEL = 560;
-// rubber banding: el que viene atrás del primero anda hasta un 13% más rápido
+const MAX_SPEED = 470, ACCEL = 500;
+// rubber banding: el que viene atrás del primero anda hasta un 20% más rápido
 // (a RUBBER_D de distancia ya tiene todo el envión); el que puntea con mucha
 // ventaja, un poco menos. Así el pelotón se mantiene junto y nadie queda perdido.
-const RUBBER = 0.13, RUBBER_LEAD = 0.04, RUBBER_D = 1100;
+const RUBBER = 0.2, RUBBER_LEAD = 0.07, RUBBER_D = 900;
 const KO_SD_START = 40, KO_SD_LEN = 35, KO_SD_MIN = 0.18;
 const AR_SD_START = 45, AR_SD_LEN = 30;
 const LOBBY_DROP_MS = 15000;
@@ -151,7 +151,8 @@ function makeWorld(g, kind, idx, parts, game) {
       W.cars.push(makeCar(W, p, pt.x + pt.nx * lanes[col], pt.y + pt.ny * lanes[col], Math.atan2(pt.uy, pt.ux)));
     });
     if (W.items) {
-      for (let s = W.s0 + 900; s < W.s0 + map.L - 600; s += 1400) {
+      // (pocas: un poder tiene que ser un premio, no algo que se tira sin pensar)
+      for (let s = W.s0 + 900; s < W.s0 + map.L - 600; s += 2600) {
         for (const lane of [-80, 0, 80]) {
           if (hazardAt(map, s, lane)) continue;   // nada de cajas en el agua o en un pozo
           const pt = pointAt(map, s);
@@ -159,8 +160,13 @@ function makeWorld(g, kind, idx, parts, game) {
         }
       }
       // las cajas negras van salteadas entre las amarillas, más cerca del medio
-      for (let s = W.s0 + 1600; s < W.s0 + map.L - 600; s += 1400) {
-        for (const lane of [-52, 52]) {
+      // (siempre a mitad de camino entre dos filas amarillas, nunca al lado de una;
+      // dos de cada tres mitades: una cada ~3900 en promedio)
+      let lado = 1;
+      for (let k = 0, s = W.s0 + 900 + 1300; s < W.s0 + map.L - 600; k++, s += 2600) {
+        if (k % 3 === 2) continue;
+        lado = -lado;
+        for (const lane of [lado * 52]) {
           if (hazardAt(map, s, lane)) continue;
           const pt = pointAt(map, s);
           W.abox.push({ x: r1(pt.x + pt.nx * lane), y: r1(pt.y + pt.ny * lane), active: true, t: 0 });
@@ -188,10 +194,10 @@ function makeWorld(g, kind, idx, parts, game) {
     if (W.items) {
       if (game === 'sumo') {
         // en la plataforma, en un anillo cerca del medio
-        for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + 0.4; W.boxes.push({ x: r1(cx + Math.cos(a) * map.round * 0.38), y: r1(cy + Math.sin(a) * map.round * 0.38), active: true, t: 0 }); }
+        for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU + 0.4; W.boxes.push({ x: r1(cx + Math.cos(a) * map.round * 0.38), y: r1(cy + Math.sin(a) * map.round * 0.38), active: true, t: 0 }); }
       } else {
         const kx = map.w / 2800, ky = map.h / 1800;
-        const spots = [[300, 300], [2500, 300], [300, 1500], [2500, 1500], [1000, 900], [1800, 900], [1400, 600], [1400, 1200], [1050, 450], [1750, 450], [1050, 1350], [1750, 1350]];
+        const spots = [[300, 300], [2500, 300], [300, 1500], [2500, 1500], [1000, 900], [1800, 900], [1400, 600], [1400, 1200]];
         for (const [x, y] of spots) W.boxes.push({ x: r1(x * kx), y: r1(y * ky), active: true, t: 0 });
       }
     }
@@ -199,6 +205,15 @@ function makeWorld(g, kind, idx, parts, game) {
       W.abox.push({ x, y, active: true, t: 0 });
     }
     initGame(W);
+  }
+  // lo que quedó tirado en este mapa en una ronda anterior del torneo sigue ahí
+  // (ya armado: no es de nadie, así que le pega a cualquiera)
+  W.restosKey = kind + ':' + idx;
+  const R = g.restos && g.restos[W.restosKey];
+  if (R) {
+    for (const m of R.mines) W.mines.push(Object.assign({}, m, { id: ++g.oid, owner: null, arm: 0, ownArm: 0 }));
+    for (const o of R.oils) W.oils.push(Object.assign({}, o, { id: ++g.oid, owner: null, ownT: 0 }));
+    for (const b of R.barriers) W.barriers.push(Object.assign({}, b, { id: ++g.oid, owner: null, ownT: 0 }));
   }
   return W;
 }
@@ -254,15 +269,15 @@ function rollItem(W, c) {
   let w;
   const set = W.game && GAMES[W.game] && GAMES[W.game].items;
   if (set) return set[Math.floor(Math.random() * set.length)];   // cada minijuego tiene los suyos
-  if (W.arena) w = { missile: 4, mine: 3, oil: 2, shield: 2, wave: 3, turbo: 2, grapple: 2, barrier: 2, smoke: 2, swap: 1, chain: 2, magnet: 2, bumper: 3 };
+  if (W.arena) w = { missile: 4, mine: 3, oil: 2, shield: 2, wave: 3, turbo: 2, grapple: 2, barrier: 2, smoke: 2, swap: 1, bumper: 3 };
   else {
     const alive = W.cars.filter((x) => x.alive).sort((a, b) => b.prog - a.prog);
     const rank = alive.indexOf(c), n = alive.length;
     // la barrera, el humo y el rebote son para defenderse: le tocan más al que va adelante;
-    // el intercambio, la cadena y el imán son para remontar: le tocan a los de atrás
+    // el intercambio y el gancho son para remontar: le tocan a los de atrás
     if (rank === 0) w = { mine: 3, oil: 3, shield: 3, wave: 1, turbo: 1, missile: 1, barrier: 3, smoke: 3, bumper: 3 };
-    else if (rank < n / 2) w = { turbo: 3, missile: 3, mine: 2, oil: 2, shield: 1, wave: 2, grapple: 2, barrier: 2, smoke: 2, chain: 2, magnet: 2, bumper: 1, swap: 1 };
-    else w = { turbo: 4, missile: 3, wave: 2, shield: 1, grapple: 4, smoke: 1, swap: 3, chain: 3, magnet: 3 };
+    else if (rank < n / 2) w = { turbo: 3, missile: 3, mine: 2, oil: 2, shield: 1, wave: 2, grapple: 2, barrier: 2, smoke: 2, bumper: 1, swap: 1 };
+    else w = { turbo: 4, missile: 3, wave: 2, shield: 1, grapple: 4, smoke: 1, swap: 3 };
   }
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   let r = Math.random() * total;
@@ -385,21 +400,19 @@ function useItem(g, W, c) {
       ev(g, { e: 'sfx', s: 'missile' }); break;
     }
     case 'mine':
-      W.mines.push({ id: ++g.oid, x: c.x - fx * 38, y: c.y - fy * 38, owner: c, arm: 0.2, ownArm: 0.9, life: W.arena ? 22 : 30, z: c.z });
+      // (lo que se deja tirado no se va solo: queda todo el torneo, hasta que alguien lo pisa)
+      W.mines.push({ id: ++g.oid, x: c.x - fx * 38, y: c.y - fy * 38, owner: c, arm: 0.2, ownArm: 0.9, life: Infinity, z: c.z });
       ev(g, { e: 'sfx', s: 'mine' }); break;
     case 'oil':
-      W.oils.push({ id: ++g.oid, x: c.x - fx * 46, y: c.y - fy * 46, r: 48, life: 16, owner: c, ownT: 0.8, z: c.z });
+      W.oils.push({ id: ++g.oid, x: c.x - fx * 46, y: c.y - fy * 46, r: 48, life: Infinity, owner: c, ownT: 0.8, z: c.z });
       ev(g, { e: 'sfx', s: 'oil' }); break;
     case 'shield':
       c.shield = 6; ev(g, { e: 'sfx', s: 'shield' }); break;
     case 'barrier': {
-      // una valla atrás, cruzada a la calle, donde estaba el auto: corta media calle
-      let bx = c.x - fx * 80, by = c.y - fy * 80, ba = c.a + Math.PI / 2;
-      if (!W.arena) {
-        const pr = project(W.map, bx, by, c.seg, 10);
-        ba = Math.atan2(pr.ny, pr.nx);              // de costado a costado de la calle
-      }
-      W.barriers.push({ id: ++g.oid, x: bx, y: by, a: ba, hl: 72, hw: 13, life: 7, owner: c, ownT: 0.8, z: c.z });
+      // una valla atrás, donde estaba el auto, cruzada a la dirección del auto
+      // (perpendicular a hacia dónde iba: tapa justo la línea que trae el de atrás)
+      const bx = c.x - fx * 80, by = c.y - fy * 80, ba = c.a + Math.PI / 2;
+      W.barriers.push({ id: ++g.oid, x: bx, y: by, a: ba, hl: 72, hw: 13, life: Infinity, owner: c, ownT: 0.8, z: c.z });
       ev(g, { e: 'sfx', s: 'barrier' }); break;
     }
     case 'smoke':
@@ -581,9 +594,12 @@ function stepCar(g, W, c, dt) {
   const grab = Math.sqrt(Math.max(0, 1 - Math.min(1, (Math.abs(aLon) / (mu * GRIP * 1.45)) ** 2)));
   // casi parado las gomas no empujan: no se puede pivotear en el lugar
   const roll = clamp(speed / 110, 0, 1);
-  const capF = MU_F * mu * GRIP * Fzf * grab * roll;
+  // (empujado de costado por una punta: esas gomas patinan)
+  if (c.pushT > 0) c.pushT -= dt; else c.pushK = Math.max(0, (c.pushK || 0) - dt * 3);
+  const suelta = c.pushT > 0 ? c.pushK : 0;
+  const capF = MU_F * mu * GRIP * Fzf * grab * roll * (c.pushEnd > 0 ? 1 - 0.7 * suelta : 1);
   const rearK = loose ? 1 : REAR_STABLE - REAR_DRIFT * c.drift;
-  const capR = MU_R * rearK * mu * GRIP * Fzr * grab * roll;
+  const capR = MU_R * rearK * mu * GRIP * Fzr * grab * roll * (c.pushEnd < 0 ? 1 - 0.75 * suelta : 1);
   const Fyf = clamp(-slipF / SLIP_F, -1, 1) * capF;
   const Fyr = clamp(-slipR / SLIP_R, -1, 1) * capR;
 
@@ -591,7 +607,7 @@ function stepCar(g, W, c, dt) {
   const cosS = Math.cos(steerAng);
   c.av += ((A_F * Fyf * cosS - A_R * Fyr) / YAW_I) * dt;
   // sin derrape el auto se endereza solo con más ganas
-  c.av -= c.av * (loose ? YAW_DAMP * 0.35 : YAW_DAMP * (1.5 - 0.8 * c.drift)) * dt;
+  c.av -= c.av * (loose ? YAW_DAMP * 0.35 : YAW_DAMP * (1.5 - 0.8 * c.drift)) * (1 - 0.75 * suelta) * dt;
   c.av = clamp(c.av, -11, 11);
   const aLat = Fyf * cosS + Fyr;
   vLon += (aLon + vLat * c.av) * dt;
@@ -628,20 +644,66 @@ function tickTimers(g, c, dt) {
   if (c.roll > 0) { c.roll -= dt; if (c.roll <= 0) { c.item = c.rollItem; c.rollItem = null; vibrate(g, c.p, 40); } }
 }
 
+// El vuelo de verdad (rampas, el levadizo): sale con una velocidad para arriba,
+// la gravedad (baja) lo va frenando y aterriza cuando toca el piso que tiene abajo.
+const AIR_G = 400;          // la gravedad en el aire (con la velocidad tope, los saltos llegan igual de lejos)
+const RAMP_KICK = 0.55;     // cuánto para arriba sale de la rampa (por unidad de velocidad)
+function lanzar(g, c, z0, vz, f) {
+  c.airBal = true; c.air = 99; c.airTot = 99; c.z = z0; c.vz = vz; c.airF = f || null;
+  c.spin = 0; c.zBase = 0;
+  ev(g, { e: 'sfx', s: 'jump' });
+  ev(g, { e: 'jump', x: r1(c.x), y: r1(c.y) });
+  vibrate(g, c.p, 50);
+}
+// la altura del piso debajo del que vuela (la bajada del otro lado, las hojas)
+function sueloVuelo(g, c) {
+  const W = g.world, T = W && W.map, f = c.airF;
+  if (!T || !f) return 0;
+  if (f.t === 'water' && f.land) { const d = spanAt(T, c.s, f.land); if (d >= 0) return RAMP_H * Math.pow(1 - d / f.land.len, 1.3); }
+  if (f.t === 'levadizo') {
+    const d = spanAt(T, c.s, f);
+    if (d >= 0) {
+      const lv = levadizoAt(f, W.time - W.raceStart), tg = Math.tan(lv.a * LEV_ANG);
+      if (d < lv.tip) return d * tg;
+      if (f.len - d < lv.tip) return (f.len - d) * tg;
+    }
+  }
+  return 0;
+}
+
 // Mientras vuela no hay gomas: conserva la velocidad y describe una parábola.
 function stepAir(g, c, dt) {
-  c.air -= dt;
+  if (!c.airBal) c.air -= dt;
+  // un poco de control en el aire: el volante gira el auto (y lleva de a poco la
+  // trayectoria para ese lado) y el freno corta algo de envión
+  const inp = c.p.input || {};
+  let dirIn = (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
+  if (c.inv > 0) dirIn = -dirIn;
+  if (inp.l && inp.r) dirIn = 0;
+  if (dirIn) {
+    c.av += (dirIn * AIR_GIRO - c.av) * Math.min(1, dt * 4);
+    const rot = dirIn * AIR_CURVA * dt, co = Math.cos(rot), si = Math.sin(rot);
+    const vx = c.vx * co - c.vy * si; c.vy = c.vx * si + c.vy * co; c.vx = vx;
+  } else c.av *= Math.exp(-1.6 * dt);
+  if (inp.b && !(inp.l && inp.r)) { c.vx *= Math.exp(-0.35 * dt); c.vy *= Math.exp(-0.35 * dt); }
   c.x += c.vx * dt; c.y += c.vy * dt;
   c.a = angNorm(c.a + c.av * dt);
-  c.av *= Math.exp(-1.6 * dt);
-  c.steer += clamp(-c.steer, -dt * 6, dt * 6);
+  c.steer += clamp(dirIn * 0.6 - c.steer, -dt * 6, dt * 6);
   c.hold = 0; c.steerDir = 0; c.drift = Math.max(0, c.drift - dt * 2);
   c.turbo = Math.max(0, c.turbo - dt);
   c.offroad = false; c.skid = false; c.brake = false;
-  const t = clamp(1 - c.air / (c.airTot || 1), 0, 1);
-  c.z = (c.zBase || 0) + 4 * (c.jumpH || JUMP_H) * t * (1 - t);
+  let piso = 0;
+  if (c.airBal) {
+    c.vz -= AIR_G * dt; c.z += c.vz * dt;
+    piso = sueloVuelo(g, c);
+    if (c.vz < 0 && c.z <= piso) c.air = 0;
+  } else {
+    const t = clamp(1 - c.air / (c.airTot || 1), 0, 1);
+    // (si despegó desde arriba de algo, esa altura se va perdiendo en el vuelo)
+    c.z = (c.zBase || 0) * (1 - t) + 4 * (c.jumpH || JUMP_H) * t * (1 - t);
+  }
   if (c.air <= 0) {
-    c.air = 0; c.z = 0; c.av *= 0.5;
+    c.air = 0; c.z = piso; c.zBase = 0; c.av *= 0.5; c.airBal = false; c.vz = 0;
     ev(g, { e: 'land', x: r1(c.x), y: r1(c.y) });
     vibrate(g, c.p, 30);
   }
@@ -653,22 +715,26 @@ function stepAir(g, c, dt) {
 // v² · curvatura tiene que pasar de CRESTA_G: a fondo, sólo en las lomas filosas.
 const CRESTA_G = 150;
 function volarCresta(g, c, ex) {
-  c.airTot = clamp(0.28 + ex * 0.0035, 0.28, 0.8);
+  c.airTot = clamp((0.28 + ex * 0.0035) * AIR_LARGO, 0.3, 1.05);
   c.air = c.airTot;
-  c.jumpH = clamp(14 + ex * 0.18, 14, 70);
-  c.z = 1; c.spin = 0; c.crestaT = c.airTot + 0.8;     // (que no vuelva a despegar al caer en la misma loma)
+  c.jumpH = clamp(16 + ex * 0.2, 16, 80);
+  c.z = 1; c.spin = 0; c.airBal = false; c.crestaT = c.airTot + 0.8;     // (que no vuelva a despegar al caer en la misma loma)
   ev(g, { e: 'sfx', s: ex > 60 ? 'jump' : 'hop' });
   if (ex > 60) ev(g, { e: 'jump', x: r1(c.x), y: r1(c.y) });
   vibrate(g, c.p, 40);
 }
 
 const LOMA_H = 34;
+// Menos gravedad: el mismo salto dura más (y llega más lejos) sin subir tanto más.
+const AIR_LARGO = 1.4;     // cuánto más dura cada vuelo
+const AIR_GIRO = 2.6;      // lo que gira el auto en el aire con el volante a fondo (rad/s)
+const AIR_CURVA = 0.45;    // lo que se tuerce la trayectoria (rad/s)
 function launch(g, c, speed, largo, alto, tmin) {
-  c.airTot = clamp((largo + 110) / speed, tmin || 0.42, 1.25);
-  if (tmin) c.airTot = Math.min(c.airTot, 0.36);   // la loma es un saltito, no un vuelo
+  c.airTot = clamp(((largo + 110) / speed) * AIR_LARGO, tmin || 0.55, 1.9);
+  if (tmin) c.airTot = Math.min(c.airTot, 0.44);   // la loma es un saltito, no un vuelo
   c.air = c.airTot;
-  c.jumpH = alto || JUMP_H;
-  c.z = 1; c.spin = 0;
+  c.jumpH = (alto || JUMP_H) * (tmin ? 1 : 1.2);
+  c.z = 1; c.spin = 0; c.zBase = 0; c.airBal = false;
   if (tmin) { ev(g, { e: 'sfx', s: 'hop' }); return; }   // la loma: un saltito, sin tanto ruido
   ev(g, { e: 'sfx', s: 'jump' });
   ev(g, { e: 'jump', x: r1(c.x), y: r1(c.y) });
@@ -682,7 +748,8 @@ function fallOut(g, W, c, why, k, fondo) {
   // un precipicio: el auto sigue de largo, cae, y recién al tocar el fondo se destruye
   if (!k && !W.arena && W.cars.filter((x) => x.alive).length > 1) {
     c.cae = 1e-3; c.caeWhy = why; c.caeZ = c.z || 0; c.caeFin = fondo;
-    c.vx *= 0.8; c.vy *= 0.8; c.turbo = 0; c.air = 0; c.spin = 0;
+    c.caeA0 = (W.map.alt ? W.map.alt[c.seg] : 0) + elevAt(W.map, c.s);   // de qué altura se tiró
+    c.vx *= 0.8; c.vy *= 0.8; c.turbo = 0; c.air = 0; c.airBal = false; c.spin = 0;
     c.av = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2);
     ev(g, { e: 'sfx', s: 'fall' });
     vibrate(g, c.p, 80);
@@ -690,20 +757,109 @@ function fallOut(g, W, c, why, k, fondo) {
   }
   ev(g, { e: 'splash', x: r1(c.x), y: r1(c.y), k: k || 0, c: c.color });
   ev(g, { e: 'sfx', s: k ? 'splash' : 'fall' });
-  c.vx = 0; c.vy = 0; c.av = 0; c.turbo = 0; c.air = 0; c.z = 0;
+  c.vx = 0; c.vy = 0; c.av = 0; c.turbo = 0; c.air = 0; c.airBal = false; c.z = 0;
   eliminate(g, W, c, why);
   if (c.alive) rescue(W, c);     // el último nunca muere: lo sacamos de ahí
 }
 
 // Cayendo al precipicio: sin control, sigue de largo y baja cada vez más rápido
-const CAE_T = 0.9, CAE_G = 1300;
+const CAE_T = 1.3, CAE_G = 1300;
+// ¿Hay una calle (otro tramo de la vuelta) debajo, a la altura a la que va cayendo?
+// Devuelve la muestra donde aterriza, o -1.
+// (en el salto de un atajo vale cualquier calle lejos —en la vuelta— de la que saltó)
+function calleAbajo(T, c, Hantes, H, desde) {
+  if (!T.alt && desde == null) return -1;
+  let best = -1, bh = -Infinity;
+  const R = desde == null ? ROAD + 10 : WALL, R2 = R * R;
+  for (let i = 0; i < T.N; i++) {
+    const dx = T.xs[i] - c.x, dy = T.ys[i] - c.y;
+    if (dx * dx + dy * dy > R2) continue;
+    const a = (T.alt ? T.alt[i] : 0) + elevAt(T, T.cum[i]);
+    if (desde == null) { if (a > c.caeA0 - 30) continue; }      // (no es la calle de la que se tiró)
+    else { let d = Math.abs(T.cum[i] - desde); if (d > T.L / 2) d = T.L - d; if (d < 700) continue; }
+    if (Hantes >= a - 2 && H <= a + 6 && a > bh) { bh = a; best = i; }
+  }
+  return best;
+}
+
+// ---- atajos (ver buildAtajos en tracks.js)
+// Sale volando del labio de la rampa: un tiro de verdad, con algo de control en el
+// aire. Cae en otra parte de la vuelta o, si no llega, al vacío.
+function saltoAtajo(g, W, c, f) {
+  c.cae = 1e-3; c.caeWhy = 'vacio'; c.caeZ = c.z || RAMP_H; c.caeFin = undefined;
+  c.caeA0 = f.hi; c.caeAt = f;
+  c.air = 0; c.airBal = false; c.spin = 0; c.av *= 0.3;
+  ev(g, { e: 'sfx', s: 'jump' });
+  ev(g, { e: 'jump', x: r1(c.x), y: r1(c.y) });
+  vibrate(g, c.p, 60);
+}
+// Aterriza en la calle i: queda mirando para donde sigue la calle (derrapando si
+// venía cruzado: cuanto más cruzado, más velocidad pierde)
+function aterrizarEn(g, W, c, i, keep) {
+  const T = W.map;
+  let ds = T.cum[i] - c.s; if (ds > T.L / 2) ds -= T.L; else if (ds < -T.L / 2) ds += T.L;
+  c.prog += ds; c.s = T.cum[i]; c.seg = i;
+  const sp = Math.hypot(c.vx, c.vy), dot = sp > 1 ? (c.vx * T.tx[i] + c.vy * T.ty[i]) / sp : 1;
+  const v = sp * keep * (0.55 + 0.45 * Math.max(0, dot));
+  c.vx = T.tx[i] * v; c.vy = T.ty[i] * v;
+  const giro = angNorm(Math.atan2(T.ty[i], T.tx[i]) - c.a);
+  c.a = angNorm(c.a + giro * 0.65); c.av = giro * 2.2;           // (el resto lo endereza derrapando)
+  if (dot < 0.6) c.drift = Math.max(c.drift || 0, 0.6);
+  c.cae = 0; c.caeWhy = null; c.caeAt = null; c.z = 0; c.air = 0; c.airBal = false;
+  c.invuln = Math.max(c.invuln, 0.5);
+  c.atjHasta = W.time + 1.5;          // (que la cámara llegue antes de que cuente estar afuera)
+  ev(g, { e: 'land', x: r1(c.x), y: r1(c.y) });
+  ev(g, { e: 'sfx', s: 'land' });
+  vibrate(g, c.p, 60);
+}
+// El camino de tierra: mientras va por ahí, la calle no lo sujeta; lo sujetan los
+// bordes del camino. pu: por qué punta entró (0 la del despegue, 1 la otra)
+function entrarCamino(c, f, pu) { c.atj = f; c.atjPu = pu; c.z = 0; }
+function stepCamino(g, W, c) {
+  const f = c.atj, T = W.map;
+  const dx = f.px - f.lx, dy = f.py - f.ly, D = f.D, ux = dx / D, uy = dy / D;
+  const rx = c.x - f.lx, ry = c.y - f.ly;
+  const u = rx * ux + ry * uy, w = -rx * uy + ry * ux;
+  c.surf = 0.82; c.surfMax = 0.84; c.offroad = false; c.z = 0;
+  // los bordes del camino
+  const lim = Tracks.CAMINO_W - CAR_R * 0.8;
+  if (Math.abs(w) > lim && u > 0 && u < D) {
+    const sg = Math.sign(w), nx = -uy * sg, ny = ux * sg;
+    c.x -= nx * (Math.abs(w) - lim); c.y -= ny * (Math.abs(w) - lim);
+    const vn = c.vx * nx + c.vy * ny;
+    if (vn > 0) { c.vx -= nx * vn * 1.35; c.vy -= ny * vn * 1.35; c.vx *= 0.97; c.vy *= 0.97; wallFx(g, c, c.x + nx * CAR_R, c.y + ny * CAR_R, vn); }
+  }
+  // llegó a una punta: vuelve a la calle de ese lado
+  if (u < -4 || u > D + 4) {
+    const fin = u > D ? f.j : f.i;
+    c.atj = null; c.atjHasta = W.time + 1.5;
+    let ds = T.cum[fin] - c.s; if (ds > T.L / 2) ds -= T.L; else if (ds < -T.L / 2) ds += T.L;
+    c.prog += ds; c.s = T.cum[fin]; c.seg = fin;
+    ev(g, { e: 'sfx', s: 'land' });
+  }
+}
+
 function stepCaida(g, W, c, dt) {
+  if (c.caeAt) return stepSaltoAtajo(g, W, c, dt);
   c.cae += dt;
   c.x += c.vx * dt; c.y += c.vy * dt;
   c.vx *= Math.exp(-0.6 * dt); c.vy *= Math.exp(-0.6 * dt);
   c.a = angNorm(c.a + c.av * dt);
+  const zAntes = c.z;
   c.z = c.caeZ - 0.5 * CAE_G * c.cae * c.cae;
   c.steer = 0; c.offroad = c.skid = c.brake = false; c.drift = 0;
+  // cayó sobre una calle de más abajo: aterriza ahí y sigue
+  const T = W.map, i = c.caeA0 != null ? calleAbajo(T, c, c.caeA0 + zAntes, c.caeA0 + c.z) : -1;
+  if (i >= 0) {
+    let ds = T.cum[i] - c.s; if (ds > T.L / 2) ds -= T.L; else if (ds < -T.L / 2) ds += T.L;
+    c.prog += ds; c.s = T.cum[i]; c.seg = i;
+    c.cae = 0; c.caeWhy = null; c.z = 0; c.air = 0; c.airBal = false;
+    c.vx *= 0.6; c.vy *= 0.6; c.av *= 0.3; c.invuln = Math.max(c.invuln, 0.4);
+    ev(g, { e: 'land', x: r1(c.x), y: r1(c.y) });
+    ev(g, { e: 'sfx', s: 'land' });
+    vibrate(g, c.p, 60);
+    return;
+  }
   if (c.caeFin != null) {
     if (c.z > c.caeFin) return;
     c.z = c.caeFin;                 // se estrelló contra el piso de abajo
@@ -715,12 +871,46 @@ function stepCaida(g, W, c, dt) {
   if (c.alive) rescue(W, c);     // si justo quedó último, lo sacamos de ahí
 }
 
+// En el aire del salto: parábola con la gravedad del atajo y el volante gira la
+// trayectoria (como en cualquier vuelo); el freno corta algo de envión
+function stepSaltoAtajo(g, W, c, dt) {
+  const f = c.caeAt, T = W.map;
+  c.cae += dt;
+  const inp = c.p.input || {};
+  let dirIn = (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
+  if (c.inv > 0) dirIn = -dirIn;
+  if (inp.l && inp.r) dirIn = 0;
+  if (dirIn) {
+    c.av += (dirIn * AIR_GIRO - c.av) * Math.min(1, dt * 4);
+    const rot = dirIn * AIR_CURVA * 1.3 * dt, co = Math.cos(rot), si = Math.sin(rot);
+    const vx = c.vx * co - c.vy * si; c.vy = c.vx * si + c.vy * co; c.vx = vx;
+  } else c.av *= Math.exp(-1.6 * dt);
+  if (inp.b && !(inp.l && inp.r)) { c.vx *= Math.exp(-0.5 * dt); c.vy *= Math.exp(-0.5 * dt); }
+  c.x += c.vx * dt; c.y += c.vy * dt;
+  c.a = angNorm(c.a + c.av * dt);
+  c.steer += clamp(dirIn * 0.6 - c.steer, -dt * 6, dt * 6);
+  c.offroad = c.skid = c.brake = false; c.drift = 0;
+  const zAntes = c.z;
+  c.z = c.caeZ + f.vz * c.cae - 0.5 * Tracks.ATAJO_G * c.cae * c.cae;
+  tickTimers(g, c, dt);
+  const i = calleAbajo(T, c, c.caeA0 + zAntes, c.caeA0 + c.z, T.cum[f.i]);
+  if (i >= 0) { aterrizarEn(g, W, c, i, 0.92); return; }
+  // no llegó (o se pasó): sigue cayendo hasta el fondo
+  if (c.caeA0 + c.z > f.hj - 160 && c.cae < 6) return;
+  c.cae = 0; c.caeAt = null;
+  c.vx = c.vy = c.av = 0;
+  ev(g, { e: 'sfx', s: 'fall' });
+  eliminate(g, W, c, 'vacio');
+  if (c.alive) rescue(W, c);
+}
+
 // Lo deja de nuevo en la pista, pasado el obstáculo.
 function rescue(W, c) {
   const T = W.map;
   let s = c.s;
   for (let k = 0; k < 24; k++) { s += 80; if (!hazardAt(T, s, 0)) break; }
   const pt = pointAt(T, s);
+  c.atj = null; c.caeAt = null;
   c.x = pt.x; c.y = pt.y; c.a = Math.atan2(pt.uy, pt.ux);
   c.vx = 0; c.vy = 0; c.av = 0; c.spin = 0; c.invuln = 1.2;
   // (no se busca la muestra más cercana: en un cruce podría ser la del otro piso)
@@ -764,19 +954,91 @@ function blockHit(g, W, c, pr, f) {
   // motor empujando y sin velocidad para doblar te quedarías clavado ahí
   if (best[1]) {
     const open = -f.side;
-    c.vx += pr.nx * open * 150; c.vy += pr.ny * open * 150;
+    // (sólo hasta ir de costado a 80: sumarlo en cada cuadro de contacto te disparaba)
+    const vl = (c.vx * pr.nx + c.vy * pr.ny) * open;
+    if (vl < 80) { c.vx += pr.nx * open * (80 - vl); c.vy += pr.ny * open * (80 - vl); }
     c.x += pr.nx * open * 2; c.y += pr.ny * open * 2;
   }
 }
 
 // Un poste suelto (bolardo, roca, fuente, pila de contenedores): rebota en redondo.
 const PUENTE_ABIERTO = 20;           // desde esta altura, el puente sobre la pista no tiene baranda
-const GRUA_PARTES = [-8, 26, 58];   // círculos a lo largo del autoelevador (del centro hacia la carga)
+// Chocar contra una forma de Tracks.solidos: la forma dice dónde está; ef, qué
+// le hace al auto además de frenarlo
+const SOLIDOS = Tracks.CHOCAN;
+function chocarSolido(g, W, c, pr, S) {
+  if (S.ef === 'golpe') {
+    // una roca que cruza rodando: no empuja, te tira (trompo y empujón)
+    if ((c.x - S.x) ** 2 + (c.y - S.y) ** 2 < (S.r + CAR_R * 0.8) ** 2 && c.invuln <= 0) {
+      hit(g, W, c, 'mine', S.x, S.y);
+      ev(g, { e: 'boom', x: r1(c.x), y: r1(c.y) });
+    }
+    return;
+  }
+  const ax = c.x, ay = c.y;
+  if (S.k === 'isla') { islaHit(g, W, c, pr, S); return; }
+  if (S.k === 'tramo') blockHit(g, W, c, pr, S);
+  else postHit(g, c, S.k === 'caja' ? { x: S.x, y: S.y, forma: S } : { x: S.x, y: S.y, r: S.r });
+  if (c.x === ax && c.y === ay) return;
+  if (S.ef === 'tren') {
+    // si el tren te agarró, te revolea para su lado
+    if (c.invuln > 0) return;
+    const sg = Math.sign(S.vl);
+    hit(g, W, c, 'wave', c.x - pr.nx * sg * 60, c.y - pr.ny * sg * 60);
+    c.vx += pr.nx * S.vl * 0.5; c.vy += pr.ny * S.vl * 0.5;
+    ev(g, { e: 'sfx', s: 'trainHit' });
+  } else if (S.ef === 'vehiculo') {
+    // lo arrastra un poco (anda); de frente y rápido, un golpe de verdad
+    const hx = Math.cos(S.a), hy = Math.sin(S.a);
+    c.vx += (S.vx - c.vx) * 0.25; c.vy += (S.vy - c.vy) * 0.25;
+    if ((c.vx * hx + c.vy * hy) < -100 && Math.hypot(c.vx - S.vx, c.vy - S.vy) > 420 && c.invuln <= 0) hit(g, W, c, 'wave', S.x, S.y);
+  } else if (S.ef === 'aplasta') {
+    // la bola te pasa por arriba: trompo y empujón para adelante
+    if (c.invuln > 0) return;
+    hit(g, W, c, 'mine', S.x - S.ux * 30, S.y - S.uy * 30);
+    c.vx += S.ux * S.v * 0.6; c.vy += S.uy * S.v * 0.6;
+  }
+}
+// la isla del medio de una bifurcación (puede estar corrida para un costado)
+function islaHit(g, W, c, pr, S) {
+  const d = spanAt(W.map, pr.s, S);
+  if (d < 0) return;
+  const half = forkHalf(S.fk, d) + CAR_R * 0.6, rl = pr.lat - S.off;
+  if (Math.abs(rl) >= half) return;
+  const sg = rl >= 0 ? 1 : -1, nx = pr.nx * sg, ny = pr.ny * sg;
+  const pen = half - Math.abs(rl);
+  c.x += nx * pen; c.y += ny * pen;
+  const vn = c.vx * nx + c.vy * ny;
+  if (vn < 0) {
+    c.vx -= nx * vn * 1.3; c.vy -= ny * vn * 1.3;
+    c.vx *= 0.98; c.vy *= 0.98;
+    wallFx(g, c, c.x - nx * CAR_R, c.y - ny * CAR_R, -vn);
+  }
+}
 function postHit(g, c, f) {
-  const dx = c.x - f.x, dy = c.y - f.y, d = Math.hypot(dx, dy), m = f.r + CAR_R * 0.8;
-  if (d >= m || d < 1e-6) return;
-  const nx = dx / d, ny = dy / d;
-  c.x = f.x + nx * m; c.y = f.y + ny * m;
+  let nx, ny;
+  const dx = c.x - f.x, dy = c.y - f.y;
+  if (f.forma && f.forma.k === 'caja') {
+    // caja girada (la misma que se dibuja): el punto de la caja más cercano al auto
+    const F = f.forma, ca = Math.cos(F.a), sa = Math.sin(F.a), R = CAR_R * 0.8;
+    const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+    if (Math.abs(u) >= F.hx + R || Math.abs(v) >= F.hz + R) return;
+    const qu = clamp(u, -F.hx, F.hx), qv = clamp(v, -F.hz, F.hz), du = u - qu, dv = v - qv, d = Math.hypot(du, dv);
+    let lu, lv, pen;
+    if (d > 1e-6) { if (d >= R) return; lu = du / d; lv = dv / d; pen = R - d; }
+    else {
+      // (el centro quedó adentro: sale por el lado más cercano)
+      const eu = F.hx - Math.abs(u), evv = F.hz - Math.abs(v);
+      if (eu < evv) { lu = Math.sign(u) || 1; lv = 0; pen = eu + R; } else { lu = 0; lv = Math.sign(v) || 1; pen = evv + R; }
+    }
+    nx = lu * ca - lv * sa; ny = lu * sa + lv * ca;
+    c.x += nx * pen; c.y += ny * pen;
+  } else {
+    const r = f.forma ? f.forma.r : f.r, d = Math.hypot(dx, dy), m = r + CAR_R * 0.8;
+    if (d >= m || d < 1e-6) return;
+    nx = dx / d; ny = dy / d;
+    c.x = f.x + nx * m; c.y = f.y + ny * m;
+  }
   const vn = c.vx * nx + c.vy * ny;
   if (vn < 0) {
     c.vx -= nx * vn * 1.45; c.vy -= ny * vn * 1.45;
@@ -835,53 +1097,39 @@ function trackHazards(g, W, c, pr) {
         && (c.x - f.x) ** 2 + (c.y - f.y) ** 2 < (f.r + CAR_R * 0.2) ** 2) { fallOut(g, W, c, f.fall, f.splash); return null; }
       continue;
     }
-    // ---- lo que se mueve (depende del tiempo de carrera)
-    if (f.t === 'tren') {
-      const tr = trenAt(f, tt);
-      if (air || !tr.active) continue;
-      const vag = { s0: f.s0, len: f.len, la: tr.x - f.largo / 2, lb: tr.x + f.largo / 2, side: 0 };
-      const antes = c.x, antesY = c.y;
-      blockHit(g, W, c, pr, vag);
-      // si el tren te agarró, te revolea para su lado
-      if ((c.x !== antes || c.y !== antesY) && c.invuln <= 0) {
-        hit(g, W, c, 'wave', c.x - pr.nx * Math.sign(tr.vx) * 60, c.y - pr.ny * Math.sign(tr.vx) * 60);
-        c.vx += pr.nx * tr.vx * 0.5; c.vy += pr.ny * tr.vx * 0.5;
-        ev(g, { e: 'sfx', s: 'trainHit' });
-      }
-      continue;
-    }
-    if (f.t === 'piston') {
-      if (!air && pistonAt(f, tt) > 0.55) blockHit(g, W, c, pr, f);
-      continue;
-    }
-    if (f.t === 'barrera') {
-      if (!air && barreraAt(f, tt) > 0.6) blockHit(g, W, c, pr, { s0: f.s0, len: f.len, la: f.la, lb: f.lb, side: 0 });
-      continue;
-    }
-    if (f.t === 'roca') {
-      const rc = rocaAt(f, tt);
-      if (air || !rc.active || Math.abs(holeGap(T, pr.s, f)) > f.r + CAR_R * 2) continue;
-      const p = pointAt(T, f.s), rx = p.x + p.nx * rc.lat, ry = p.y + p.ny * rc.lat;
-      if ((c.x - rx) ** 2 + (c.y - ry) ** 2 < (f.r + CAR_R * 0.8) ** 2 && c.invuln <= 0) {
-        hit(g, W, c, 'mine', rx, ry);           // una roca de verdad: trompo y empujón
-        ev(g, { e: 'boom', x: r1(c.x), y: r1(c.y) });
-      }
-      continue;
-    }
-    if (f.t === 'grua') {
-      if (air || Math.abs(holeGap(T, pr.s, f)) > f.r + CAR_R * 2) continue;
-      // el autoelevador entero: la máquina, el mástil y la carga que lleva adelante
-      // (mira para donde va, de costado a la calle)
-      const gr = gruaAt(f, tt), p = pointAt(T, f.s), sg = Math.sign(gr.v || 1);
-      for (const o of GRUA_PARTES) {
-        const l = gr.lat + sg * o;
-        postHit(g, c, { x: p.x + p.nx * l, y: p.y + p.ny * l, r: 26 });
-      }
+    // ---- todo lo que se choca (bloques, postes, pistones, barreras, el tren, el
+    // autoelevador, el tráfico, la bola, las rocas) sale de UNA lista: Tracks.solidos.
+    // Acá no se escribe ninguna forma: sólo qué le pasa al auto al chocarla.
+    if (SOLIDOS.has(f.t)) {
+      // (en el aire no se choca nada, salvo la isla: tiene casas, árboles, una fuente)
+      if ((air && f.t !== 'fork') || (f.t === 'trafico' && (c.z || 0) > 30)) continue;
+      const alc = Tracks.alcanceSolido(f);
+      if (alc && spanAt(T, pr.s, alc) < 0) continue;
+      for (const S of Tracks.solidos(T, f, tt)) chocarSolido(g, W, c, pr, S);
       continue;
     }
     if (f.t === 'hielofino') {
       if (air || hieloAt(f, tt) < 1) continue;
       if (Math.abs(holeGap(T, pr.s, f)) < f.r + CAR_R && (c.x - f.x) ** 2 + (c.y - f.y) ** 2 < (f.r + CAR_R * 0.2) ** 2) { fallOut(g, W, c, 'hielo', 1); return null; }
+      continue;
+    }
+    if (f.t === 'atajo') {
+      // el hueco en la baranda (en las dos puntas, si es un camino): por ahí se
+      // sale; en el salto, la banquina es la rampa y del borde se vuela
+      for (let pu = 0; pu < (f.modo === 'camino' ? 2 : 1); pu++) {
+        const sg = pu ? f.sgB : f.sg, d = spanAt(T, pr.s, pu ? { s0: f.s0B, len: f.len } : f);
+        if (d < 0 || Math.min(d, f.len - d) < 24) continue;
+        const lat = pr.lat * sg;
+        // (la rampa y la boca del camino no cuentan como fuera de la calle)
+        if (sg > 0) { limR = WALL + 400; c.roadR = Math.max(c.roadR, WALL + 20); } else { limL = WALL + 400; c.roadL = Math.max(c.roadL, WALL + 20); }
+        if (air) continue;
+        if (f.modo === 'camino') {
+          if (lat > WALL + 6) { entrarCamino(c, f, pu); return null; }
+          continue;
+        }
+        if (lat > ROAD + CURB) c.z = Math.max(c.z || 0, RAMP_H * clamp((lat - ROAD - CURB) / (WALL - ROAD - CURB), 0, 1));
+        if (lat > WALL - 6) { saltoAtajo(g, W, c, f); return null; }
+      }
       continue;
     }
     if (f.t === 'pad') {
@@ -892,8 +1140,23 @@ function trackHazards(g, W, c, pr) {
       }
       continue;
     }
-    if (f.t === 'post') {
-      if (!air && Math.abs(holeGap(T, pr.s, f)) < f.r + CAR_R * 2) postHit(g, c, f);
+    if (f.t === 'desvio') {
+      const d = spanAt(T, pr.s, f);
+      if (d < 0) continue;
+      const D = desvioAt(f, d), rl = pr.lat * f.sg;
+      // la pared de afuera se corre con el carril; la isla, en el medio
+      if (f.sg > 0) { limR = Math.max(limR, D.out - CAR_R * 0.8); c.roadR = Math.max(c.roadR, D.out - 30); }
+      else { limL = Math.max(limL, D.out - CAR_R * 0.8); c.roadL = Math.max(c.roadL, D.out - 30); }
+      if (D.isla) {
+        const centro = (D.a + D.b) / 2, half = (D.b - D.a) / 2 + CAR_R * 0.6;
+        if (Math.abs(rl - centro) < half) {
+          const lado = (rl >= centro ? 1 : -1) * f.sg, nx = pr.nx * lado, ny = pr.ny * lado;
+          const pen = half - Math.abs(rl - centro);
+          c.x += nx * pen; c.y += ny * pen;
+          const vn = c.vx * nx + c.vy * ny;
+          if (vn < 0) { c.vx -= nx * vn * 1.3; c.vy -= ny * vn * 1.3; c.vx *= 0.97; c.vy *= 0.97; wallFx(g, c, c.x - nx * CAR_R, c.y - ny * CAR_R, -vn); }
+        }
+      }
       continue;
     }
     if (f.t === 'levadizo') {
@@ -901,33 +1164,76 @@ function trackHazards(g, W, c, pr) {
       if (d < 0) continue;
       const lv = levadizoAt(f, tt);
       if (lv.a < 0.08) continue;
-      // la hoja levantada es una rampa: al llegar a la punta, despega
-      if (!air && d < lv.tip && d > lv.tip - 110) {
-        const sp = Math.hypot(c.vx, c.vy);
-        if (sp > 150) launch(g, c, sp, f.len - 2 * lv.tip + 40, JUMP_H * (0.7 + 0.6 * lv.a));
+      // cada hoja es un plano que gira en su bisagra: a d de la bisagra está a
+      // d·tan(ángulo) de altura (hasta la punta). Poco levantada es una rampa;
+      // empinada, una pared.
+      const th = lv.a * LEV_ANG, tg = Math.tan(th), z = c.z || 0;
+      const pared = th > LEV_RAMPA;
+      if (d < lv.tip) {
+        const h = d * tg;
+        if (pared && (!air || z < h + 4)) {
+          // contra la hoja: vuelve a la bisagra y rebota (aunque haya estado
+          // subiendo cuando se empinó: se resbala para atrás)
+          const p = pointAt(T, f.s0), back = d + CAR_R * 0.9;
+          c.x -= p.ux * back; c.y -= p.uy * back;
+          const vn = c.vx * p.ux + c.vy * p.uy;
+          if (vn > 0) { c.vx -= p.ux * vn * 1.4; c.vy -= p.uy * vn * 1.4; wallFx(g, c, c.x + p.ux * CAR_R, c.y + p.uy * CAR_R, vn); }
+          if (air) { c.air = 0; c.z = 0; c.airBal = false; }
+          continue;
+        }
+        if (!air) {
+          c.z = h;                                  // va subiendo por la hoja
+          if (d > lv.tip - 40) {
+            const sp = Math.hypot(c.vx, c.vy);
+            // sale de la punta con la inclinación de la hoja (y lo que traía)
+            if (sp > 150) lanzar(g, c, lv.tip * tg, sp * Math.sin(th) * 1.1, f);
+          }
+        }
+        continue;
+      }
+      const dl = f.len - d;                         // desde la bisagra de enfrente
+      if (dl < lv.tip) {
+        const h = dl * tg;
+        // la hoja de enfrente: el que la choca de frente (o vuela más bajo que
+        // ella) se va al agua; si es rampa, baja por ella
+        if (air && z < h - 6 && pared) { fallOut(g, W, c, f.fall, f.splash); return null; }
+        if (!air) {
+          if (pared) { fallOut(g, W, c, f.fall, f.splash); return null; }
+          c.z = h;
+        }
+        continue;
       }
       // entre las dos puntas, el canal
-      if (c.air <= 0 && d >= lv.tip && d <= f.len - lv.tip) { fallOut(g, W, c, f.fall, f.splash); return null; }
+      if (c.air <= 0) { fallOut(g, W, c, f.fall, f.splash); return null; }
       continue;
     }
     if (f.t === 'water') {
+      // (si el corte es sólo del camino del medio, el que va por el desvío pasa de largo)
+      if (f.solo && (pr.lat < f.solo[0] || pr.lat > f.solo[1])) continue;
       // sólo despega el que entra por la rampa; al costado, la calle se corta
-      if (!air && onRamp(f, pr.lat) && spanAt(T, pr.s, f.ramp) >= 0) {
-        const sp = Math.hypot(c.vx, c.vy);
-        if (sp > 140) launch(g, c, sp, RAMP_LEN + f.len);   // tiene que cruzar rampa y agua
+      // la rampa: va subiendo por ella y sale volando del labio, con la velocidad
+      // que traía y el ángulo de la rampa (si va lento, no llega al otro lado)
+      if (!air && onRamp(f, pr.lat)) {
+        const dr = spanAt(T, pr.s, f.ramp);
+        if (dr >= 0) {
+          c.z = Math.max(c.z || 0, RAMP_H * Math.pow(dr / RAMP_LEN, 1.6));
+          const ad = c.vx * pr.ux + c.vy * pr.uy;       // (para adelante)
+          if (dr > RAMP_LEN - 12 && ad > 140) lanzar(g, c, RAMP_H, ad * RAMP_KICK, f);
+        }
       }
-      if (c.air <= 0 && spanAt(T, pr.s, f) >= 0) { fallOut(g, W, c, f.fall, f.splash); return null; }
+      if (!air && f.land) { const dl = spanAt(T, pr.s, f.land); if (dl >= 0) c.z = Math.max(c.z || 0, RAMP_H * Math.pow(1 - dl / f.land.len, 1.3)); }
+      // (entre techos, el pasillo está ~76 más abajo: ahí se estrella)
+      if (c.air <= 0 && spanAt(T, pr.s, f) >= 0) { fallOut(g, W, c, f.fall, f.splash, f.k === 'techo' ? -80 : undefined); return null; }
       // salto en diagonal: del otro lado, fuera del aterrizaje firme, sigue el agua
-      if (f.pad && c.air <= 0 && spanAt(T, pr.s, f.pad) >= 0 && Math.abs(pr.lat - f.pad.lat) > f.pad.hw) { fallOut(g, W, c, f.fall, f.splash); return null; }
+      if (f.pad && c.air <= 0) {
+        const dp = spanAt(T, pr.s, f.pad);
+        if (dp >= 0) { const [lo, hi] = Tracks.padBorde(f.pad, dp); if (pr.lat < lo || pr.lat > hi) { fallOut(g, W, c, f.fall, f.splash); return null; } }
+      }
       continue;
     }
     if (f.t === 'loma') {
       // a toda velocidad, la loma te hace pegar un saltito
       if (!air && spanAt(T, pr.s, f) >= 0) { const sp = Math.hypot(c.vx, c.vy); if (sp > 280) launch(g, c, sp, 20, LOMA_H, 0.26); }
-      continue;
-    }
-    if (f.t === 'block') {
-      if (!air) blockHit(g, W, c, pr, f);
       continue;
     }
     const d = spanAt(T, pr.s, f);
@@ -956,20 +1262,6 @@ function trackHazards(g, W, c, pr) {
         const t = 1 - borde / BRIDGE_FUNNEL;
         limL = Math.min(limL, f.w + (limL - f.w) * t); limR = Math.min(limR, f.w + (limR - f.w) * t);
       } else if (!air && ad > f.w + CAR_R * 0.4) { fallOut(g, W, c, f.fall, f.splash); return null; }
-    } else if (f.t === 'fork') {
-      // la isla puede estar corrida para un costado (off)
-      const half = forkHalf(f, d) + CAR_R * 0.6, rl = pr.lat - f.off;
-      if (Math.abs(rl) < half) {
-        const sg = rl >= 0 ? 1 : -1, nx = pr.nx * sg, ny = pr.ny * sg;
-        const pen = half - Math.abs(rl);
-        c.x += nx * pen; c.y += ny * pen;
-        const vn = c.vx * nx + c.vy * ny;
-        if (vn < 0) {
-          c.vx -= nx * vn * 1.3; c.vy -= ny * vn * 1.3;
-          c.vx *= 0.98; c.vy *= 0.98;
-          wallFx(g, c, c.x - nx * CAR_R, c.y - ny * CAR_R, -vn);
-        }
-      }
     }
   }
   return [limL, limR];
@@ -1043,6 +1335,15 @@ const FRIC = 0.3;                      // agarre del roce de costado
 const PUSH_K = 14;       // qué tan fuerte se separan dos autos encimados (por unidad de encime, por segundo)
 const HIT_AV_MAX = 2.2;  // giro máximo que puede dejar un golpe seco (rad/s)
 
+function empujeEnPunta(c, rx, ry, nx, ny) {
+  const fx = Math.cos(c.a), fy = Math.sin(c.a);
+  const lon = rx * fx + ry * fy;                    // dónde lo tocan: + la trompa, - la cola
+  const lat = Math.abs(nx * -fy + ny * fx);         // cuánto de costado es la fuerza
+  if (Math.abs(lon) < 6 || lat < 0.45) return;
+  c.pushT = 0.12; c.pushEnd = Math.sign(lon);
+  c.pushK = Math.min(1, (c.pushK || 0) + 0.018 * lat);   // empuje sostenido: cada vez se suelta más
+}
+
 function carCollisions(g, W) {
   const cs = W.cars;
   let bumpV = 0;
@@ -1074,16 +1375,25 @@ function carCollisions(g, W) {
       // empuje continua aplicada en el punto de contacto: mientras uno empuja
       // al otro, la empuja también de costado y lo va girando de a poco
       a.x -= nx * ov * 0.5; a.y -= ny * ov * 0.5; b.x += nx * ov * 0.5; b.y += ny * ov * 0.5;
-      const jp = ov * PUSH_K;                              // velocidad que agrega este paso
+      // (sólo hasta que se estén separando a 80: el encime los aparta, no los lanza)
+      const rv0 = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      const jp = clamp(ov * PUSH_K, 0, Math.max(0, (80 - rv0) / 2));   // velocidad que agrega este paso
       a.vx -= nx * jp; a.vy -= ny * jp; b.vx += nx * jp; b.vy += ny * jp;
       a.av = clamp(a.av + (rax * -ny * jp - ray * -nx * jp) / YAW_I, -11, 11);
       b.av = clamp(b.av + (rbx * ny * jp - rby * nx * jp) / YAW_I, -11, 11);
+      // empujado de costado por una punta (la trompa o la cola), las gomas de
+      // esa punta se sueltan: si el otro sigue haciendo fuerza, el auto pega la
+      // vuelta (como un toque de costado en la cola en la vida real)
+      empujeEnPunta(b, rbx, rby, nx, ny);
+      empujeEnPunta(a, rax, ray, -nx, -ny);
       const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
       const rv = rvx * nx + rvy * ny;
       if (rv < 0) {
         // en el lago todo resbala: los choques empujan el doble. En el sumo
         // también se empuja más: un buen topetazo te manda al borde
-        const jn = ((-(1 + REST) * rv) / 2) * (W.trait === 'patin' ? 1.9 : 1) * (W.game === 'sumo' ? SUMO_HIT : W.game === 'refugio' && W.ref.lava ? REF_HIT : 1);
+        // (un golpe fuerte rebota; un contacto lento no: se queda apoyado y empuja)
+        const rest = REST * smooth01((-rv - 40) / 260);
+        const jn = ((-(1 + rest) * rv) / 2) * (W.trait === 'patin' ? 1.9 : 1) * (W.game === 'sumo' ? SUMO_HIT : W.game === 'refugio' && W.ref.lava ? REF_HIT : 1);
         // el escudo empuja más; el rebote, muchísimo (y el que lo tiene casi no se mueve)
         const ka = (b.shield > 0 ? 1.9 : 1) * (b.bumper > 0 ? 2.8 : 1) * (a.bumper > 0 ? 0.35 : 1);
         const kb = (a.shield > 0 ? 1.9 : 1) * (a.bumper > 0 ? 2.8 : 1) * (b.bumper > 0 ? 0.35 : 1);
@@ -1165,6 +1475,8 @@ function botThink(W, c, dt) {
         continue;
       }
       if (f.t === 'water') {
+        // (un corte sólo del medio: si eligió el desvío, no hay rampa que buscar)
+        if (f.solo && b.desvio && b.desvio.va) continue;
         // desde bastante antes se pone en la línea de la rampa que le queda más cerca
         const antes = { s0: f.ramp.s0 - 650, len: 650 + f.ramp.len + f.len };
         if (spanAt(T, c.s, antes) >= 0 || spanAt(T, sLook, f) >= 0 || spanAt(T, sLook, f.ramp) >= 0) {
@@ -1176,9 +1488,40 @@ function botThink(W, c, dt) {
         }
         continue;
       }
+      // la bola que viene rodando: si está cerca, correrse de su línea
+      if (f.t === 'bola') {
+        const ttb = W.raceStart ? W.time - W.raceStart : 0;
+        const bo = bolaAt(f, ttb + 0.3);
+        if (bo) {
+          let ds = f.s0 + bo.d - c.s; if (ds > T.L / 2) ds -= T.L; else if (ds < -T.L / 2) ds += T.L;
+          if (ds > -500 && ds < 250) pozos.push({ s: f.s0 + bo.d, lat: bo.lat, r: f.r + 30 });
+        }
+        continue;
+      }
+      // el tráfico: un pozo que se mueve (donde va a estar en un ratito)
+      if (f.t === 'trafico') {
+        const ttb = W.raceStart ? W.time - W.raceStart : 0;
+        for (let k = 0; k < f.n; k++) {
+          const v = traficoAt(f, ttb + 0.35, k);
+          if (!v.enCalle) continue;
+          let ds = Math.abs(f.s0 + v.d - sLook) % T.L; if (ds > T.L / 2) ds = T.L - ds;
+          if (ds < f.largo / 2 + 200) pozos.push({ s: f.s0 + v.d, lat: v.lat, r: 50 });
+        }
+        continue;
+      }
       if (f.t === 'block') continue;
       const d = spanAt(T, sLook, f);
       if (d < 0) continue;
+      if (f.t === 'desvio') {
+        // cada bot elige una vez por vuelta si va por el desvío o por el medio
+        b.desvio = b.desvio || {};
+        const clave = Math.round(f.s0) + ':' + Math.floor(c.prog / T.L);
+        if (b.desvio.k !== clave) b.desvio = { k: clave, va: Math.random() < 0.45 };
+        const D = desvioAt(f, d);
+        if (b.desvio.va) lane = f.sg * D.c;
+        else if (lane * f.sg > ROAD - 40) lane = f.sg * (ROAD - 40);
+        continue;
+      }
       if (f.t === 'bridge') lane = clamp(lane, -(f.w - 32), f.w - 32);
       else if (f.t === 'fork') {
         // por el medio del carril que eligió, aunque la isla esté corrida
@@ -1223,6 +1566,19 @@ function botThink(W, c, dt) {
         // si la que eligió está cerrada y ya está encima, espera
         if (mejor && barreraAt(mejor, tt) > 0.3 && llega < 0.5) b.stop = true;
       }
+      // puente levadizo: se tira sólo si va a llegar con la hoja hecha rampa, o
+      // si va a cruzar entero con el puente bajo; si no, espera antes de la bisagra
+      if (f.t === 'levadizo') {
+        const d = spanAt(T, c.s, { s0: f.s0 - 600, len: 600 + 30 });
+        if (d < 0) continue;
+        const llega = Math.max(0, 600 - d) / Math.max(200, speed), cruza = f.len / Math.max(250, speed);
+        const a0 = levadizoAt(f, tt + llega).a * LEV_ANG;
+        const rampa = a0 >= 0.1 && a0 <= LEV_RAMPA * 0.9;
+        let bajo = true;
+        for (let q = 0; q <= 4; q++) if (levadizoAt(f, tt + llega + (cruza * q) / 4).a > 0.06) bajo = false;
+        if (!rampa && !bajo && 600 - d < 380) b.stop = true;
+        else if (rampa) lane = 0;
+      }
       // paso a nivel: si viene el tren, frena antes de las vías
       if (f.t === 'tren') {
         const d = spanAt(T, c.s, { s0: f.s0 - 520, len: 520 });
@@ -1243,12 +1599,17 @@ function botThink(W, c, dt) {
       for (let k = 0; k <= 8; k++) carriles.push(lo + ((hi - lo) * k) / 8);
       // y lejos de la isla, si hay una
       const isla = T.feats.find((o) => o.t === 'fork' && spanAt(T, sLook, o) >= 0);
+      // (o la del desvío: de a hasta b, del lado que se abre)
+      const dv = T.feats.find((o) => o.t === 'desvio' && spanAt(T, sLook, o) >= 0);
+      const DV = dv ? desvioAt(dv, spanAt(T, sLook, dv)) : null;
+      if (DV && DV.isla) for (const L of [dv.sg * (DV.c - 20), dv.sg * DV.c, dv.sg * (DV.c + 20)]) carriles.push(L);
       // cualquier carril que pase con margen sirve: se queda con el más cercano
       // (irse al otro extremo de una plaza es cruzar por arriba de los pozos)
       for (const L of carriles.concat([cur])) {
         let d = 1e9;
         for (const f of pozos) d = Math.min(d, Math.abs(L - f.lat) - f.r);
         if (isla) d = Math.min(d, Math.abs(L - isla.off) - isla.w - 30);
+        if (DV && DV.isla) { const q = L * dv.sg; if (q > DV.a - 60 && q < DV.b + 60) d = Math.min(d, -100); }
         const margen = 70 + (W.wind ? W.wind.k * 70 : 0);   // con viento, más lejos
         const nota = d >= margen ? 1000 - Math.abs(L - cur) : d;
         if (nota > hueco) { hueco = nota; mejor = L; }
@@ -1263,6 +1624,23 @@ function botThink(W, c, dt) {
       if (spanAt(T, c.s, { s0: f.ramp.s0 - 170, len: 170 + f.ramp.len }) < 0) continue;
       const p = pointAt(T, f.pad.s0 + 110);
       tx = p.x + p.nx * f.pad.lat; ty = p.y + p.ny * f.pad.lat;
+    }
+    // atajos: en cada vuelta decide si se anima (los mejores, más seguido); si
+    // va, desde unos metros antes apunta al hueco, para el lado que sale
+    const vuelta = Math.floor(c.prog / T.L);
+    for (const f of T.feats || []) {
+      if (f.t !== 'atajo' || c.atj) continue;
+      if (spanAt(T, c.s, { s0: f.s0 - 520, len: 520 + f.len * 0.6 }) < 0) continue;
+      if (!b.atajo || b.atajo.f !== f || b.atajo.vuelta !== vuelta) b.atajo = { f, vuelta, va: Math.random() < 0.2 + 0.4 * (b.skill || 0) };
+      if (!b.atajo.va) continue;
+      if (f.modo === 'salto') { tx = f.lx + f.hx * 300; ty = f.ly + f.hy * 300; }
+      else { tx = f.lx + (f.px - f.lx) * 0.3; ty = f.ly + (f.py - f.ly) * 0.3; }
+      saltando = true;
+    }
+    // por el camino de tierra: derecho a la otra punta y, de ahí, para donde sigue la calle
+    if (c.atj) {
+      const f = c.atj, fin = c.atjPu ? f.i : f.j, ex = c.atjPu ? f.lx : f.px, ey = c.atjPu ? f.ly : f.py;
+      tx = ex + T.tx[fin] * 220; ty = ey + T.ty[fin] * 220; saltando = true;
     }
     const j = (c.seg + look * 2) % T.N;
     const dot = T.tx[c.seg] * T.tx[j] + T.ty[c.seg] * T.ty[j];
@@ -1871,7 +2249,8 @@ function stepWorld(g, W, dt) {
       const imp = arenaConstrain(c, W.map, CAR_R, 0.45);
       if (imp > 0) wallFx(g, c, c.x, c.y, imp);
       // refugios: con la lava abajo, no se puede bajar de la plataforma
-    } else trackConstrain(g, W, c);
+    } else if (c.atj) stepCamino(g, W, c);      // por el camino de tierra de un atajo
+    else trackConstrain(g, W, c);
   }
   if (live) carCollisions(g, W);
   if (live && g.phase === 'race' && !W.over && W.game !== 'race' && W.game !== 'battle') stepGame(g, W, dt);
@@ -1882,7 +2261,7 @@ function stepWorld(g, W, dt) {
     for (const c of W.cars) {
       if (!c.alive || c.item || c.roll > 0) continue;
       if ((c.x - b.x) ** 2 + (c.y - b.y) ** 2 < (CAR_R + 22) ** 2) {
-        b.active = false; b.t = W.arena ? 2.5 : 3;
+        b.active = false; b.t = W.arena ? 5 : 7;
         c.roll = 0.7; c.rollItem = rollItem(W, c);
         ev(g, { e: 'pick', x: b.x, y: b.y });
         break;
@@ -1896,7 +2275,7 @@ function stepWorld(g, W, dt) {
     for (const c of W.cars) {
       if (!c.alive || c.anti) continue;
       if ((c.x - b.x) ** 2 + (c.y - b.y) ** 2 < (CAR_R + 22) ** 2) {
-        b.active = false; b.t = W.arena ? 3.5 : 4.5;
+        b.active = false; b.t = W.arena ? 8 : 11;
         c.anti = rollAnti();
         ev(g, { e: 'apick', x: b.x, y: b.y });
         vibrate(g, c.p, 40);
@@ -2191,6 +2570,9 @@ function rules(g, W, dt) {
     const out = [];
     for (const c of W.cars) {
       if (!c.alive) continue;
+      // (el que va por un atajo se aleja del pelotón por un rato: no queda afuera
+      // por eso; cuando vuelve a la calle se le cuenta lo que se ahorró)
+      if (c.atj || c.caeAt || c.atjHasta > W.time) { c.warn = 0; continue; }
       const d = Math.hypot(c.x - W.cam.x, c.y - W.cam.y);
       c.warn = d > R - 130 ? 1 : 0;
       if (d > R + 10) out.push(c);
@@ -2219,6 +2601,7 @@ function startMatch(g) {
   g.players = g.players.filter((p) => p.kind === 'bot' || p.connected);
   for (const p of g.players) { p.score = 0; p.lastGain = 0; p.lastPlace = 0; }
   g.round = 0; g.champion = null; g.roundWinner = null;
+  g.restos = {};          // (lo que quedó tirado en cada mapa, para todo el torneo)
   g.trackQueue = pistasDe(g);
   g.arenaIdx = Math.floor(Math.random() * BATTLE_ARENAS.length);
   g.gameQueue = [];
@@ -2265,6 +2648,13 @@ function peekNextMapName(g) {
   return g.trackQueue.length ? TRACKS[g.trackQueue[0]].name : 'Pista sorpresa';
 }
 function nextRound(g) {
+  // antes de cambiar de mundo: lo que quedó tirado se guarda para este mapa
+  const V = g.world;
+  if (V && V.restosKey && g.round > 0) {        // (al largar un torneo nuevo no se trae nada)
+    g.restos = g.restos || {};
+    const copia = (o) => Object.assign({}, o, { owner: null });
+    g.restos[V.restosKey] = { mines: V.mines.map(copia), oils: V.oils.map(copia), barriers: V.barriers.map(copia) };
+  }
   g.round++;
   const game = nextGame(g);
   g.lastGame = game;
@@ -2458,9 +2848,10 @@ function snapshot(g) {
     }),
     m: W.missiles.map((m) => [m.id, r1(m.x), r1(m.y), r2(m.a), r1(m.z || 0)]),
     n: W.mines.map((m) => [m.id, r1(m.x), r1(m.y), m.life < 4 ? 1 : 0, r1(m.z)]),
-    o: W.oils.map((o) => [o.id, r1(o.x), r1(o.y), r2(o.life), r1(o.z)]),
+    // (life puede ser infinita: en JSON eso sería null)
+    o: W.oils.map((o) => [o.id, r1(o.x), r1(o.y), r2(Math.min(o.life, 99)), r1(o.z)]),
     cn: W.chains.map((ch) => [ch.id, ch.a.p.id, ch.b.p.id]),
-    br: W.barriers.map((b) => [b.id, r1(b.x), r1(b.y), r2(b.a), r2(b.life), r1(b.z)]),
+    br: W.barriers.map((b) => [b.id, r1(b.x), r1(b.y), r2(b.a), r2(Math.min(b.life, 99)), r1(b.z)]),
     sm: W.smokes.map((s) => [s.id, r1(s.x), r1(s.y), r2(s.life), r1(s.z)]),
     vb: W.bombs.map((b) => [b.id, r1(b.x), r1(b.y), r2(b.t), b.r, r1(b.z || 0)]),
     gs: gameSnap(W),

@@ -11,7 +11,7 @@
   const RAMP_LEN = 120;       // la rampa que precede al agua
   const RAMP_H = 30;          // altura de la punta de la rampa
   const LAND_LEN = 90;        // la bajada del otro lado
-  const PAD_LEN = 230;        // en los saltos en diagonal, lo que sigue siendo agua al costado del aterrizaje
+  const PAD_LEN = 320;       // en los saltos en diagonal, lo que sigue siendo agua al costado del aterrizaje
   const JUMP_H = 92;          // altura del salto
   const FORK_TAPER = 130;     // cuánto tardan en abrirse las puntas de la isla
   const BRIDGE_FUNNEL = 150;  // embudo de barandas al entrar y salir del puente
@@ -24,6 +24,7 @@
   const JUMPS = {   // se cruzan saltando desde una rampa
     rio: { fall: 'agua', splash: 1 },           // el puente de madera se cayó al río
     barranco: { fall: 'barranco', splash: 0 },  // un barranco seco: la rampa es de tierra
+    techo: { fall: 'vacio', splash: 0 },        // de un techo al otro: abajo, el pasillo
     lava: { fall: 'lava', splash: 2 },          // un río de lava con rampa de chapa
     grieta: { fall: 'hielo', splash: 1 },       // el hielo se partió: hay que saltar el agua
     canal: { fall: 'agua', splash: 1 },         // el puente del canal está cortado
@@ -63,6 +64,19 @@
     costa: { road: 145, wall: 230, grip: 0.84, max: 0.92, open: true, edge: 200 },  // la orilla
     plaza: { road: 370, wall: 390, grip: 1, max: 1, taper: 320 },        // una plaza: la calle se abre
     explanada: { road: 440, wall: 460, grip: 1, max: 1, taper: 380 },    // un patio enorme, sin carriles
+    galpon: { road: 235, wall: 270, grip: 1, max: 1, taper: 200 },       // por adentro de un galpón (aserradero, planta, estacionamiento)
+    // ---- lugares de verdad (los mapas mega se arman de punta a punta con estos)
+    playa: { road: 300, wall: 420, grip: 0.8, max: 0.88, open: true, edge: 330, taper: 300 },   // por la arena: del lado del mar, el agua
+    feria: { road: 175, wall: 200, grip: 1, max: 1, taper: 160 },        // la calle de la feria: puestos pegados de los dos lados
+    galeria: { road: 300, wall: 330, grip: 1, max: 1, taper: 220 },      // adentro de una galería comercial: columnas, vidrieras, la fuente
+    escalinata: { road: 165, wall: 190, grip: 1, max: 1, taper: 160 },   // el barrio del cerro: pasajes angostos con escaleras
+    contenedores: { road: 400, wall: 430, grip: 1, max: 1, taper: 300 }, // la playa de contenedores del puerto
+    planta: { road: 250, wall: 280, grip: 0.95, max: 1, taper: 200 },    // adentro de la fábrica: máquinas, cintas, prensas
+    muelle: { road: 140, wall: 400, grip: 1, max: 1, open: true, both: true, edge: 165, taper: 160 },   // el muelle de madera: agua de los dos lados
+    techos: { road: 220, wall: 245, grip: 1, max: 1, taper: 120 },       // arriba de los techos (entre uno y otro, el vacío)
+    obra: { road: 220, wall: 250, grip: 0.86, max: 0.93, taper: 200 },   // la obra: tierra, conos, andamios, máquinas
+    lecho: { road: 235, wall: 290, grip: 0.8, max: 0.85, taper: 240 },   // por el lecho del río: agua baja y piedras
+    campo: { road: 410, wall: 440, grip: 0.84, max: 0.9, taper: 360 },   // campo abierto: sin calle, tierra y pasto
     // una cornisa: la calle va por el borde de un precipicio (o de una terraza)
     // y no tiene pared de ningún lado. Si te salís o te tiran, te caés.
     cornisa: { road: 150, wall: 430, grip: 1, max: 1, open: true, both: true, edge: 182, taper: 200 },
@@ -74,7 +88,46 @@
   const POSTS = {
     bolardo: { r: 16 }, roca: { r: 46 }, hielo: { r: 40 }, arbol: { r: 26 },
     fuente: { r: 90 }, pila: { r: 52 }, palmera: { r: 22 }, farol: { r: 12 },
+    columna: { r: 20 }, maquina: { r: 44 }, sombrilla: { r: 20 }, puesto: { r: 34 },
   };
+  // La forma con la que se choca cada poste, la MISMA que dibuja el render (que
+  // la lee de acá): una caja girada (medio largo hx, medio ancho hz, en
+  // proporción a r) o un cilindro. Antes el choque era siempre un círculo de
+  // radio r y el dibujo otra cosa: contra una caja chica te chocabas con el aire.
+  const FORMAS = {
+    maquina: { caja: [0.8, 0.65], giro: 'calle', var: 0.3 },
+    pila: { caja: [0.925, 0.475], giro: 'libre', margen: 4 },
+    puesto: { caja: [0.75, 0.5], giro: 'libre' },
+    columna: { cil: 1, extra: 4 },
+    sombrilla: { cil: 0, extra: 6 },          // (sólo el palo: la lona va por arriba del auto)
+  };
+  // Salto en diagonal: del otro lado, la tierra firme [desde, hasta] (de costado)
+  // a d del borde del cauce. Arranca del ancho del aterrizaje y se abre en curva
+  // hasta ocupar toda la calle: el agua entra como una ensenada, no un rectángulo.
+  // (la simulación te tira al agua afuera de esto, y el render dibuja esto mismo)
+  function padBorde(pad, d) {
+    const t = Math.max(0, Math.min(1, d / pad.len));
+    const e = smooth01(Math.max(0, (t - 0.08) / 0.92));
+    const W = WALL + 10, lo0 = pad.lat - pad.hw, hi0 = pad.lat + pad.hw;
+    // (la orilla un poco despareja, sin achicar nunca el aterrizaje)
+    const ond = 4 * e * (1 - e);
+    const oA = 10 * ond * (0.5 + 0.5 * Math.sin(d * 0.05 + pad.s0 * 0.011));
+    const oB = 10 * ond * (0.5 + 0.5 * Math.sin(d * 0.043 + pad.s0 * 0.007 + 2));
+    return [Math.max(-W, lo0 - (lo0 + W) * e - oA), Math.min(W, hi0 + (W - hi0) * e + oB)];
+  }
+  function formaPost(T, f) {
+    const F = FORMAS[f.k], h = ((v) => v - Math.floor(v))(Math.sin(f.s * 12.9898 + (f.lat || 0) * 0.731) * 43758.5453);
+    if (F && F.caja) {
+      const p = pointAt(T, f.s), m = F.margen || 0;
+      const a = F.giro === 'calle' ? Math.atan2(p.uy, p.ux) + (h - 0.5) * F.var : h * Math.PI;
+      const hx = F.caja[0] * f.r + m, hz = F.caja[1] * f.r + m;
+      f.forma = { k: 'caja', a, hx, hz, rb: Math.hypot(hx, hz) };
+    } else {
+      const r = F ? F.cil * f.r + (F.extra || 0) : f.r;
+      f.forma = { k: 'cil', r, rb: r };
+    }
+    f.h01 = h;
+  }
   // Lo que corta media calle en un tramo de obstáculos: largo a lo largo de la pista
   const BLOCKS = {
     troncos: { len: 34 }, rocas: { len: 84 }, contenedores: { len: 70 },
@@ -104,9 +157,10 @@
       hole: 'hielo',
     },
     neon: {
-      ground: '#1b1730', dots: ['#241e40', '#16122a', '#2c2550'], runoff: '#2a2347',
-      wallA: '#ff3fd2', wallB: '#3ff0ff', curbA: '#ff3fd2', curbB: '#221c3c',
-      road: '#2c2e3c', line: 'rgba(63,240,255,0.55)', edge: 'rgba(255,63,210,0.8)',
+      // (de noche, pero que se vea: colores de ciudad con luz de luna, sin neón chillón)
+      ground: '#3a3d52', dots: ['#43465e', '#33364a', '#4b4e66'], runoff: '#4a4c60',
+      wallA: '#b8507e', wallB: '#4c9aa8', curbA: '#c75a5a', curbB: '#d8d8dc',
+      road: '#3b3e4c', line: 'rgba(240,226,170,0.85)', edge: 'rgba(235,235,240,0.85)',
       decor: ['building', 'building', 'lamp', 'building'], grip: 0.97, night: true,
       hole: 'obra',
     },
@@ -258,7 +312,12 @@
     { r: 464, dz: 60, id: 'faro1' },
     { c: -90, R: 600, dz: 20, id: 'faro' },
     { r: 2400, dz: -80, id: 'acantilado' },
-    { r: 2335, dz: 0, id: 'llegada' },
+    // la llegada: se sube por la rampa de carga a los techos del barrio y se
+    // salta de uno a otro hasta bajar a la playa
+    { r: 380, dz: 75, id: 'subeTecho' },
+    { r: 1300, dz: 0, id: 'techos' },
+    { r: 380, dz: -75, id: 'bajaTecho' },
+    { r: 275, dz: 0, id: 'llegada' },
   ], 0, 0, 0);
   const pb = marca(BAHIA);
 
@@ -697,23 +756,45 @@
       ],
       features: [
         { t: 'zone', k: 'pueblo', at: pm('entrada', 0.71), len: 1600 },  // la calle principal del pueblo
+        // el pueblo tiene vida: autos para los dos lados (los de frente, se esquivan)
+        { t: 'trafico', k: 'auto', at: pm('entrada', 0.74), len: 1500, n: 5, v: 160, lat: -72 },
         { t: 'zone', k: 'plaza', at: pm('pueblo', 0.2), len: 900 },      // la plaza
-        { t: 'tren', at: pm('salida', 0.15) },                           // la vía, a la salida del pueblo
-        { t: 'water', k: 'rio', at: pm('rio', 0.4), len: 220, ramps: [[-55, 105]] },   // el puente del arroyo se cayó
-        { t: 'slalom', k: 'troncos', at: pm('z1', 0.35), n: 3 },         // se le cayó la carga al camión de la tala
+        { t: 'tren', at: pm('salida', 0.12) },                           // la vía, a la salida del pueblo
+        // el aserradero: el camión de la tala volcó los troncos en la ruta; se
+        // puede pasar entre ellos o rodear por el patio del aserradero
+        { t: 'desvio', k: 'galpon', at: pm('salida', 0.3), len: 1250, lado: 1 },
+        { t: 'slalom', k: 'troncos', at: pm('salida', 0.42), n: 2, gap: 380 },
+        { t: 'water', k: 'rio', at: pm('rio', 0.35), len: 300, ramps: [[-55, 105]] },   // el puente del arroyo se cayó
+        // la subida: camiones que suben despacio y colectivos que bajan de frente
+        { t: 'trafico', k: 'camion', at: pm('z1', 0.06), len: 2300, n: 2, v: 160, lat: -70 },
+        { t: 'trafico', k: 'colectivo', at: pm('z1', 0.06), len: 2300, n: 2, v: 160, lat: -70, ph: 0.25 },
         { t: 'rodantes', at: pm('z2', 0.5), n: 3, gap: 220, w: 150 },    // piedras que caen de la ladera
         { t: 'surface', k: 'nieve', at: pm('z3', 0.25), len: 1500 },
+        { t: 'trafico', k: 'camion', at: pm('z3', 0.1), len: 2200, n: 2, v: 120, lat: -60, ph: 0.3 },
         { t: 'narrow', k: 'roca', at: pm('z4', 0.3), len: 700, w: 120 }, // el paso entre las rocas
-        { t: 'zone', k: 'plaza', at: pm('paso', 0.1), len: 1100 },       // el estacionamiento del centro de esquí
-        { t: 'rodantes', at: pm('paso', 0.85), n: 4, gap: 200, w: 160 }, // un alud
+        // el paso: un campo de nieve abierto, sin calle (cada uno por donde quiere)
+        { t: 'zone', k: 'campo', at: pm('paso', 0.04), len: 1200 },
+        { t: 'post', k: 'roca', at: pm('paso', 0.3), lat: -200 },
+        { t: 'post', k: 'roca', at: pm('paso', 0.45), lat: 150 },
+        { t: 'post', k: 'roca', at: pm('paso', 0.6), lat: -40 },
+        { t: 'rodantes', at: pm('paso', 0.88), n: 4, gap: 200, w: 160 }, // un alud
         { t: 'zone', k: 'tunel', at: pm('tunel', 0.03), len: 1240 },
         { t: 'bridge', k: 'colgante', at: pm('puente', 0.05), len: 700, w: 78 },   // el puente colgante sobre la quebrada
         { t: 'surface', k: 'hielo', at: pm('b1', 0.2), len: 900 },
+        // la bajada: una bola de nieve enorme (un alud) baja detrás tuyo; en
+        // cada escalón, si vas a fondo, volás
+        { t: 'bola', k: 'nieve', at: pm('bajada', 0.01), len: 2350, v: 365, period: 11, r: 78 },
         { t: 'zone', k: 'cornisa', at: pm('presa', 0.04), len: 1380, ambos: true },  // la represa: sin baranda
+        { t: 'bola', k: 'roca', at: pm('z5', 0.02), len: 1750, v: 350, period: 9, r: 66, ph: 0.5 },
         { t: 'hole', at: pm('z5', 0.4), lat: 70, r: 54 },
         { t: 'hole', at: pm('z5', 0.62), lat: -72, r: 52 },
-        { t: 'zone', k: 'tierra', at: pm('z6', 0.05), len: 1700 },
-        { t: 'loma', k: 'tierra', at: pm('z6', 0.35), n: 3, gap: 260 },
+        // el último tramo baja por el lecho del arroyo
+        { t: 'zone', k: 'lecho', at: pm('z6', 0.05), len: 1650 },
+        // el valle: campo abierto y, antes del pueblo, el atajo que salta el
+        // zanjón (o la vuelta larga por el galpón de la cooperativa)
+        { t: 'zone', k: 'campo', at: pm('entrada', 0.02), len: 1200 },
+        { t: 'desvio', k: 'galpon', at: pm('entrada', 0.31), len: 1500, lado: 1 },
+        { t: 'water', k: 'barranco', at: pm('entrada', 0.442), len: 320, solo: [-300, 190] },
       ],
     },
     {
@@ -740,24 +821,65 @@
         { t: 'telesilla', a: [2300, -2500], b: [3550, -4500], esqui: false },
         { t: 'hito', k: 'faro', x: -5750, y: 160, s: 1.7 },
       ],
+      // No hay "la ruta": cada metro de la vuelta es un lugar, y lo que se maneja
+      // es el lugar mismo (con sus bordes de verdad), uno detrás del otro.
       features: [
-        { t: 'pad', at: pb('costanera', 0.12) }, { t: 'pad', at: pb('costanera', 0.5) },
-        { t: 'loma', k: 'burro', at: pb('costanera', 0.72), n: 3, gap: 300 },
-        { t: 'peaje', at: pb('avenida', 0.25) },                            // la entrada al centro
-        { t: 'surface', k: 'aceite', at: pb('centro', 0.45), len: 500 },
-        { t: 'slalom', k: 'obra', at: pb('cuesta', 0.5), n: 2, gap: 420 },   // obra en la cuesta (justo pasando un lomo)
-        { t: 'pad', at: pb('parque', 0.3) },
-        { t: 'zone', k: 'tunel', at: pb('tunel', 0.03), len: 1240 },        // el túnel del cerro
-        { t: 'zone', k: 'cornisa', at: pb('mirador', 0.02), len: 880 },     // el mirador, colgado sobre la ciudad
-        { t: 'viaducto', at: pb('bajada', 0.29), len: 1200 },               // el viaducto sobre el arroyo
-        { t: 'tren', at: pb('puerto', 0.22) },                              // el tren del puerto
-        { t: 'slalom', k: 'contenedores', at: pb('puerto', 0.5), n: 3, gap: 420 },
-        { t: 'grua', at: pb('puerto', 0.86), lat: 0, amp: 300, period: 5.2 },
-        { t: 'levadizo', at: pb('levadizo', 0), len: 600, period: 18 },     // el puente levadizo del canal
-        { t: 'grua', at: pb('muelle', 0.55), lat: 0, amp: 260, period: 4.4, ph: 0.5 },
-        { t: 'zone', k: 'cornisa', at: pb('faro', 0.05), len: 900 },        // la punta del faro
-        { t: 'viaducto', at: pb('acantilado', 0.32), len: 500 },            // el puente de la boca del canal
-        { t: 'hole', at: pb('llegada', 0.4), lat: -80, r: 54 },
+        // 1. la playa: se corre por la arena, entre las sombrillas; del lado del mar, el agua
+        { t: 'zone', k: 'playa', at: pb('llegada', 0.05), len: 2600, side: 1 },
+        // 2. la feria: la calle angosta de los puestos (y alguno que se salió de la fila)
+        { t: 'zone', k: 'feria', at: pb('esq1', 0.35), len: 1520 },
+        // 3. la galería comercial: por adentro, entre columnas y vidrieras; la fuente en el medio
+        { t: 'zone', k: 'galeria', at: pb('esq2', 0.7), len: 1380 },
+        { t: 'fork', k: 'fuente', at: pb('centro', 0.36), len: 420, w: 80, taper: 140 },
+        // 4. el barrio del cerro: pasajes angostos que suben en escaleras (en cada tramo se vuela)
+        { t: 'zone', k: 'escalinata', at: pb('esq3', 0.12), len: 3140 },
+        // 5. el parque de la cima
+        { t: 'zone', k: 'campo', at: pb('cima', 0.06), len: 2880 },
+        { t: 'post', k: 'arbol', at: pb('parque', 0.35), lat: -150 },
+        { t: 'post', k: 'arbol', at: pb('parque', 0.6), lat: 130 },
+        { t: 'post', k: 'arbol', at: pb('p1', 0.5), lat: -40 },
+        // 6. el túnel del cerro y el mirador colgado sobre la ciudad
+        { t: 'zone', k: 'tunel', at: pb('tunel', 0.03), len: 1240 },
+        { t: 'zone', k: 'cornisa', at: pb('mirador', 0.02), len: 880 },
+        // 7. la autopista en obra: el camino de la obra, el viaducto sin terminar
+        //    (le faltan dos tramos: se saltan) y otra vez la obra. Una bobina de
+        //    cable se soltó y baja rodando detrás tuyo.
+        { t: 'zone', k: 'obra', at: pb('bajada', 0.02), len: 700 },
+        { t: 'viaducto', at: pb('bajada', 0.29), len: 1200 },
+        { t: 'water', k: 'techo', at: pb('bajada', 0.41), len: 230 },
+        { t: 'water', k: 'techo', at: pb('bajada', 0.58), len: 250 },
+        { t: 'zone', k: 'obra', at: pb('bajada', 0.76), len: 620 },
+        { t: 'bola', k: 'roca', at: pb('bajada', 0.02), len: 2550, v: 365, period: 10, r: 70 },
+        // 8. la playa de contenedores: entre las pilas, con el tren del puerto cruzando
+        { t: 'zone', k: 'contenedores', at: pb('b2', 0.3), len: 2000 },
+        { t: 'post', k: 'pila', at: pb('b2', 0.85), lat: 220 },
+        { t: 'slalom', k: 'contenedores', at: pb('puerto', 0.08), n: 3, gap: 330 },
+        { t: 'tren', at: pb('puerto', 0.38) },
+        { t: 'post', k: 'pila', at: pb('puerto', 0.44), lat: -230 },
+        // 9. la fábrica (la pesquera): por adentro, entre las máquinas y las prensas;
+        //    el autoelevador cruza de un lado al otro
+        { t: 'zone', k: 'planta', at: pb('puerto', 0.52), len: 1360 },
+        { t: 'pistones', at: pb('puerto', 0.57), n: 2, gap: 330 },
+        { t: 'grua', at: pb('puerto', 0.9), lat: 0, amp: 240, period: 5.2 },
+        // 10. el puente levadizo del canal y el muelle de madera (agua de los dos lados)
+        { t: 'levadizo', at: pb('levadizo', 0), len: 600, period: 18 },
+        { t: 'zone', k: 'muelle', at: pb('muelle', 0.05), len: 740 },
+        // 11. el cabo del faro: el pastizal y la punta, sin baranda
+        { t: 'zone', k: 'campo', at: pb('esq4', 0.12), len: 1130 },
+        { t: 'zone', k: 'cornisa', at: pb('faro', 0.05), len: 900 },
+        // 12. el barrio de los pescadores, con tránsito (los autos salen de las
+        //     calles laterales) y el puente sobre la boca del canal
+        { t: 'zone', k: 'pueblo', at: pb('acantilado', 0.02), len: 700 },
+        { t: 'trafico', k: 'auto', at: pb('acantilado', 0.0), len: 760, n: 2, v: 170, lat: -62 },
+        { t: 'viaducto', at: pb('acantilado', 0.32), len: 500 },
+        { t: 'zone', k: 'pueblo', at: pb('acantilado', 0.56), len: 1020 },
+        { t: 'trafico', k: 'auto', at: pb('acantilado', 0.55), len: 1080, n: 3, v: 180, lat: 66, dir: -1 },
+        // 13. la rampa de carga sube a los techos: de techo en techo, saltando los
+        //     pasillos, y se baja a la playa
+        { t: 'zone', k: 'techos', at: pb('subeTecho', 0.1), len: 1300 + 380 * 1.8 },
+        { t: 'water', k: 'techo', at: pb('techos', 0.22), len: 200 },
+        { t: 'water', k: 'techo', at: pb('techos', 0.5), len: 230 },
+        { t: 'water', k: 'techo', at: pb('techos', 0.8), len: 190 },
       ],
     },
     {
@@ -785,24 +907,42 @@
       ],
       features: [
         { t: 'zone', k: 'pueblo', at: pr('pueblo', 0.1), len: 1400 },      // el pueblo minero
+        { t: 'trafico', k: 'camion', at: pr('pueblo', 0.12), len: 1450, n: 2, v: 170, lat: 75, dir: -1 },
         { t: 'tren', at: pr('llanura', 0.2) },                              // la vía del mineral
-        { t: 'zone', k: 'tierra', at: pr('llanura', 0.4), len: 1200 },
-        { t: 'loma', k: 'tierra', at: pr('llanura', 0.5), n: 4, gap: 240 },
+        // la llanura: campo abierto, sin calle, con lomas
+        { t: 'zone', k: 'campo', at: pr('llanura', 0.36), len: 1300 },
+        { t: 'loma', k: 'tierra', at: pr('llanura', 0.5), n: 3, gap: 260 },
         { t: 'surface', k: 'arena', at: pr('borde', 0.2), len: 900 },
-        { t: 'narrow', k: 'roca', at: pr('fondo', 0.14), len: 800, w: 126 }, // el fondo, entre las rocas
-        { t: 'rodantes', at: pr('fondo', 0.2), n: 3, gap: 220, w: 126 },
-        { t: 'water', k: 'rio', at: pr('fondo', 0.55), len: 220, ramps: [[-55, 105]] },   // el arroyo
-        { t: 'slalom', k: 'rocas', at: pr('fondo', 0.8), n: 3 },            // un derrumbe
+        // la bajada en zigzag: se desprenden rocas enormes que bajan detrás tuyo
+        { t: 'bola', k: 'roca', at: pr('z1', 0.02), len: 1450, v: 350, period: 9, r: 70 },
+        { t: 'bola', k: 'roca', at: pr('z3', 0.02), len: 1450, v: 355, period: 10, r: 74, ph: 0.5 },
+        // el fondo: por el lecho del río, piedras que caen de la pared, y el
+        // atajo que salta el brazo del río (o la vuelta por detrás de las rocas)
+        { t: 'zone', k: 'lecho', at: pr('fondo', 0.03), len: 1000 },
+        { t: 'rodantes', at: pr('fondo', 0.25), n: 3, gap: 220, w: 200 },
+        { t: 'desvio', k: 'roca', at: pr('fondo', 0.45), len: 1300, lado: 1 },
+        { t: 'water', k: 'rio', at: pr('fondo', 0.65), len: 260, solo: [-300, 190] },
+        { t: 'slalom', k: 'rocas', at: pr('fondo', 0.93), n: 2 },           // un derrumbe
         { t: 'bridge', k: 'colgante', at: pr('puente', 0.04), len: 640, w: 92 },          // el puente colgante
         { t: 'zone', k: 'cornisa', at: pr('subida', 0.08), len: 1900 },     // la subida colgada de la pared
         { t: 'zone', k: 'tunel', at: pr('tunel', 0.03), len: 1040 },
-        { t: 'slalom', k: 'chatarra', at: pr('mina', 0.25), n: 3, gap: 400 },
-        { t: 'grua', at: pr('mina', 0.78), lat: 0, amp: 300, period: 5 },   // el camión de la mina cruzando
-        { t: 'zone', k: 'tierra', at: pr('norte', 0.15), len: 1600 },
-        { t: 'hole', at: pr('norte', 0.3), lat: 76, r: 56 },
-        { t: 'hole', at: pr('norte', 0.36), lat: -80, r: 54 },
+        // la mina: vagonetas por la ruta (para los dos lados) y la planta, por adentro
+        { t: 'trafico', k: 'vagoneta', at: pr('mina', 0.03), len: 1900, n: 5, v: 150, lat: -80 },
+        { t: 'zone', k: 'galpon', at: pr('mina', 0.35), len: 600 },
+        { t: 'grua', at: pr('mina', 0.8), lat: 0, amp: 300, period: 5 },    // el camión de la mina cruzando
+        // el norte: campo y, después, la ruta rota entre las rocas (o la vuelta)
+        { t: 'zone', k: 'campo', at: pr('norte', 0.04), len: 1500 },
+        { t: 'desvio', k: 'roca', at: pr('norte', 0.5), len: 1500, lado: 1 },
+        { t: 'hole', at: pr('norte', 0.63), lat: 76, r: 56 },
+        { t: 'hole', at: pr('norte', 0.68), lat: -80, r: 54 },
+        { t: 'hole', at: pr('norte', 0.73), lat: 20, r: 50 },
         { t: 'viaducto', at: pr('viaducto', 0.148), len: 3200 },           // el viaducto sobre el cañón
-        { t: 'surface', k: 'arena', at: pr('viaducto', 0.75), len: 1000 },
+        // la vuelta por el desierto: el salar sin carriles, el atajo que salta el
+        // barranco (o la vuelta por los cardones) y los camiones de la ruta
+        { t: 'zone', k: 'explanada', at: pr('viaducto', 0.5), len: 2000 },
+        { t: 'desvio', k: 'bosque', at: pr('viaducto', 0.72), len: 1600, lado: 1 },
+        { t: 'water', k: 'barranco', at: pr('viaducto', 0.776), len: 320, solo: [-300, 190] },
+        { t: 'trafico', k: 'camion', at: pr('viaducto', 0.88), len: 1300, n: 3, v: 220, lat: 80, dir: -1 },
       ],
     },
   ];
@@ -962,19 +1102,214 @@
       });
     }
     T.feats = buildFeats(T, def.features || []);
+    // la largada queda libre: ni tránsito ni postes de una zona en la grilla y
+    // los primeros metros (no se arranca con un vehículo adelante)
+    {
+      const L = T.L, sL = T.cum[T.startIdx || 0], ANTES = 250, DESPUES = 1000;
+      const rel = (s) => ((s - sL) % L + L) % L;          // cuánto después de la largada
+      T.feats = T.feats.filter((f) => {
+        if (f.t === 'post' && f.deZona) { const r = rel(f.s); return !(r < DESPUES || r > L - ANTES); }
+        if (f.t !== 'trafico') return true;
+        const a = rel(f.s0), b = a + f.len;
+        if (b < L - ANTES && a > DESPUES) return true;     // no toca la largada
+        // se queda con el pedazo más largo de los que no la tocan
+        const tras = Math.max(0, b - Math.max(a, DESPUES) - (b > L - ANTES ? b - (L - ANTES) : 0));
+        const antes = a > DESPUES ? Math.max(0, (L - ANTES) - a) : 0;
+        if (Math.max(tras, antes) < 500) return false;
+        if (tras >= antes) { f.s0 = (sL + Math.max(a, DESPUES)) % L; f.len = tras; }
+        else f.len = antes;
+        return true;
+      });
+    }
     ladosCornisa(T);
+    for (const f of buildAtajos(T)) T.feats.push(f);
+    for (const f of T.feats) if (f.t === 'post') formaPost(T, f);
     // hasta dónde llega el borde en cada muestra (las plazas son más anchas)
     T.wmax = new Float32Array(N).fill(WALL);
     for (const f of T.feats) {
-      if (f.t !== 'zone') continue;
+      if (f.t !== 'zone' && f.t !== 'desvio') continue;
       for (let i = 0; i < N; i++) {
         const d = spanAt(T, T.cum[i], f);
-        if (d >= 0) T.wmax[i] = Math.max(T.wmax[i], zoneWall(f, d, -1), zoneWall(f, d, 1));
+        if (d < 0) continue;
+        T.wmax[i] = Math.max(T.wmax[i], f.t === 'desvio' ? desvioAt(f, d).out : Math.max(zoneWall(f, d, -1), zoneWall(f, d, 1)));
       }
     }
     buildProps(T);
     return T;
   }
+
+  // ------------------------------------------------------------- atajos
+  // En cualquier pista se buscan solos los lugares donde, saliendo por el costado
+  // desde una rampa, se vuela por encima del campo (o se tira uno por el
+  // barranco) y se cae en otra parte de la vuelta, bastante más adelante. Ahí la
+  // baranda tiene un hueco con la rampa; el terreno de abajo se hunde (lo cava el
+  // cliente) y lo que hubiera en el camino del vuelo se saca. El que sale lento no
+  // llega y se cae; el que llega, se ahorra un buen pedazo.
+  //   { t: 'atajo', s0, len, sg (lado), ang, hx, hy (para dónde sale), lx, ly
+  //     (labio), px, py (dónde cae a la velocidad justa), j (muestra donde cae),
+  //     hi, hj (alturas), vz (lo que la rampa lo tira para arriba), tL (lo que vuela) }
+  const ATAJO_G = 520;         // la gravedad del vuelo del atajo
+  const ATAJO_V = 420;         // la velocidad para la que se calcula la rampa
+  const ATAJO_LEN = 420;       // el largo del hueco en la baranda (saliendo en diagonal hace falta)
+  const ATAJO_ANG = [0.4, 0.6, 0.8, 1.0, 1.2];   // para dónde se puede salir (rad desde la calle)
+  const ATAJO_DMAX = 1400;     // lo más lejos que se vuela
+  const ATAJO_VZ = 460;        // lo más que puede tirar para arriba la rampa
+  const CAMINO_MAX = 1700;     // lo más largo que puede ser un camino de tierra
+  const CAMINO_W = 120;        // su medio ancho
+  function buildAtajos(T) {
+    const N = T.N, L = T.L;
+    const H = (i) => (T.alt ? T.alt[i] : 0) + (T.elev ? T.elev[i] : 0);
+    const dsc = (a, b) => { let d = Math.abs(T.cum[a] - T.cum[b]); return d > L / 2 ? L - d : d; };
+    // dónde no puede haber ni despegue ni aterrizaje: cerca de cualquier otra cosa de la pista
+    // (para caer alcanza con que no sea un puente, un cauce o algo en el medio: un
+    // pueblo o una plaza sirven; para salir, la baranda tiene que ser la común)
+    const malo = new Uint8Array(N), maloCae = new Uint8Array(N);
+    const sL = T.cum[T.startIdx || 0];
+    for (let i = 0; i < N; i++) {
+      if ((T.elev && T.elev[i] > 3) || (T.under && T.under[i])) { malo[i] = maloCae[i] = 1; continue; }
+      let r = T.cum[i] - sL; if (r < 0) r += L;
+      if (r < 900 || r > L - 400) malo[i] = 1;
+    }
+    const CAE_OK = { surface: 1, pad: 1, trafico: 1, zone: 1, post: 1, loma: 1 };
+    for (const f of T.feats) {
+      if (f.t === 'surface' || f.t === 'pad' || f.t === 'trafico') continue;
+      const s0 = f.s0 != null ? f.s0 : f.s, len = f.len || 0, m = f.t === 'zone' || f.t === 'desvio' ? 250 : 200;
+      if (s0 == null) continue;
+      const tunel = f.t === 'zone' && /tunel|techo|cornisa/.test(f.k || '');
+      for (let i = 0; i < N; i++) {
+        if (spanAt(T, T.cum[i], { s0: s0 - m, len: len + 2 * m }) < 0) continue;
+        malo[i] = 1;
+        if ((!CAE_OK[f.t] || tunel) && spanAt(T, T.cum[i], { s0: s0 - 250, len: len + 500 }) >= 0) maloCae[i] = 1;
+      }
+    }
+    // muestras en una grilla, para la más cercana a un punto
+    const C = 200, grilla = new Map(), clave = (a, b) => a * 100003 + b;
+    for (let i = 0; i < N; i++) { const k = clave(Math.floor(T.xs[i] / C), Math.floor(T.ys[i] / C)); let l = grilla.get(k); if (!l) grilla.set(k, (l = [])); l.push(i); }
+    const cerca = (x, y) => {
+      const cx = Math.floor(x / C), cy = Math.floor(y / C);
+      let b = -1, bd = Infinity;
+      for (let a = -2; a <= 2; a++) for (let c = -2; c <= 2; c++) {
+        const l = grilla.get(clave(cx + a, cy + c)); if (!l) continue;
+        for (const i of l) { const d = (T.xs[i] - x) ** 2 + (T.ys[i] - y) ** 2; if (d < bd) { bd = d; b = i; } }
+      }
+      return [b, Math.sqrt(bd)];
+    };
+    const cands = [];
+    for (let i = 0; i < N; i += 2) {
+      if (malo[i]) continue;
+      let ok = true;
+      for (let k = -15; k <= 7 && ok; k++) if (malo[(i + k + N) % N]) ok = false;
+      if (!ok) continue;
+      for (const sg of [-1, 1]) {
+        const nx = -T.ty[i] * sg, ny = T.tx[i] * sg;
+        for (const ang of ATAJO_ANG) {
+          const hx = T.tx[i] * Math.cos(ang) + nx * Math.sin(ang), hy = T.ty[i] * Math.cos(ang) + ny * Math.sin(ang);
+          const lx = T.xs[i] + nx * WALL, ly = T.ys[i] + ny * WALL;
+          let otra = -1, j = -1, D = 0;
+          for (let d = 60; d <= ATAJO_DMAX; d += 20) {
+            const [k, dk] = cerca(lx + hx * d, ly + hy * d);
+            if (k < 0 || dk > WALL + 30) { if (otra >= 0) break; continue; }
+            if (dsc(k, i) < 700) { if (otra >= 0) break; continue; }      // (todavía la calle de donde sale)
+            if (otra < 0) otra = k;
+            else if (dsc(k, otra) > 500) break;                          // (cruzó a una tercera calle)
+            if (dk < ROAD * 0.8) { j = k; D = d; break; }
+          }
+          const no = () => {};          // (el motivo, para cuando haya que mirar por qué no sale ninguno)
+          if (j < 0) { no(otra >= 0 ? 'borde' : 'nada'); continue; }
+          if (maloCae[j]) { no('maloJ'); continue; }
+          if (D < 260) { no('cerca'); continue; }
+          let ds = T.cum[j] - T.cum[i]; if (ds < 0) ds += L;
+          const drop = H(i) - H(j);
+          if (ds < Math.max(1000, 2.0 * D)) { no('poco'); continue; }
+          if (ds > L * 0.35) { no('atras'); continue; }
+          if (drop < -5) { no('sube'); continue; }
+          if (drop > 650) { no('hondo'); continue; }
+          // (si cae a contramano —la calle de abajo de una horquilla—, aterriza
+          // derrapando y pierde más velocidad: tiene que ahorrar más para valer)
+          const dot = T.tx[j] * hx + T.ty[j] * hy;
+          if (dot < 0.2 && ds < 3000) { no('contramano'); continue; }
+          const tL = D / ATAJO_V, vz = Math.max(70, (-drop - RAMP_H + 0.5 * ATAJO_G * tL * tL) / tL);
+          if (vz > ATAJO_VZ) { no('alto'); continue; }                  // (un salto de 200 de alto no es un atajo)
+          cands.push({ i, sg, ang, hx, hy, lx, ly, j, D, drop, ds, tL, vz, score: ds - 2.5 * D - Math.max(0, drop - 300) * 3 - (dot < 0.2 ? 1500 : 0) });
+        }
+      }
+    }
+    // ---- el camino de tierra: de un hueco en la baranda a otro, en línea recta por
+    // el campo (sin otra calle, agua ni cerros en el medio)
+    const R2max = CAMINO_MAX * CAMINO_MAX;
+    for (let i = 0; i < N; i += 3) {
+      if (malo[i]) continue;
+      let ok = true;
+      for (let k = -15; k <= 7 && ok; k++) if (malo[(i + k + N) % N]) ok = false;
+      if (!ok) continue;
+      for (const sg of [-1, 1]) {
+        const nx = -T.ty[i] * sg, ny = T.tx[i] * sg;
+        const ax = T.xs[i] + nx * WALL, ay = T.ys[i] + ny * WALL;
+        const cx = Math.floor(ax / C), cy = Math.floor(ay / C), R = Math.ceil(CAMINO_MAX / C);
+        let mejor = null;
+        for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
+          const l = grilla.get(clave(cx + a, cy + b)); if (!l) continue;
+          for (const j of l) {
+            if (j % 3 || malo[j] || malo[(j - 8 + N) % N] || malo[(j + 14) % N]) continue;
+            let ds = T.cum[j] - T.cum[i]; if (ds < 0) ds += L;
+            if (ds < 1400 || ds > L * 0.35) continue;
+            // el lado de j que mira para acá
+            const sj = ((ax - T.xs[j]) * -T.ty[j] + (ay - T.ys[j]) * T.tx[j]) >= 0 ? 1 : -1;
+            const bx = T.xs[j] - T.ty[j] * sj * WALL, by = T.ys[j] + T.tx[j] * sj * WALL;
+            const vx = bx - ax, vy = by - ay, D2 = vx * vx + vy * vy;
+            if (D2 > R2max || D2 < 300 * 300) continue;
+            const D = Math.sqrt(D2), ux = vx / D, uy = vy / D;
+            if (ds < 2.2 * D) continue;
+            // sale para adelante y para afuera; entra para adelante y desde el costado
+            if (ux * T.tx[i] + uy * T.ty[i] < 0.15 || ux * nx + uy * ny < 0.25) continue;
+            if (ux * T.tx[j] + uy * T.ty[j] < 0.15 || -(ux * -T.ty[j] * sj + uy * T.tx[j] * sj) < 0.25) continue;
+            if (Math.abs(H(i) - H(j)) > 0.1 * D + 20) continue;
+            const score = ds - 3 * D;
+            if (mejor && mejor.score >= score) continue;
+            mejor = { i, j, sg, sj, ax, ay, bx, by, D, ds, score };
+          }
+        }
+        if (!mejor) continue;
+        // por el medio: ni otra calle, ni agua, ni un cerro o un pozo
+        const c = mejor;
+        let libre = true;
+        for (let d = 120; d < c.D - 120 && libre; d += 40) {
+          const x = c.ax + (c.bx - c.ax) * d / c.D, y = c.ay + (c.by - c.ay) * d / c.D;
+          const [k, dk] = cerca(x, y);
+          if (k >= 0 && dk < WALL + 80) libre = false;
+          else if (sceneryAt(T, x, y, 90)) libre = false;
+          else if (T.mundo) {
+            const h0 = H(c.i) + (H(c.j) - H(c.i)) * d / c.D, base = baseAlto(T, x, y), sum = mundoSuma(T, x, y);
+            if (mundoCava(T, x, y, base + sum) < base + sum - 15 || Math.abs(base + sum - h0) > 140) libre = false;
+          }
+        }
+        if (!libre) continue;
+        cands.push({ modo: 'camino', ...c, score: c.score - 400 });
+      }
+    }
+    cands.sort((a, b) => b.score - a.score);
+    const elegidos = [], maxN = Math.max(2, Math.min(6, Math.round(L / 7000)));
+    for (const c of cands) {
+      if (elegidos.length >= maxN) break;
+      if (elegidos.some((e) => dsc(e.i, c.i) < 2600 || dsc(e.j, c.j) < 1500 || dsc(e.i, c.j) < 400 || dsc(e.j, c.i) < 400)) continue;
+      elegidos.push(c);
+    }
+    return elegidos.map((c) => {
+      const base = { t: 'atajo', s0: T.cum[c.i] - ATAJO_LEN * 0.65, len: ATAJO_LEN, sg: c.sg, i: c.i, j: c.j, sj: T.cum[c.j], hi: H(c.i), hj: H(c.j), ahorro: Math.round(c.ds) };
+      if (c.modo === 'camino') {
+        // el camino: del labio de un lado (ax, ay) al del otro (bx, by); en la otra
+        // punta la baranda también tiene hueco (lado sj)
+        return Object.assign(base, { modo: 'camino', lx: c.ax, ly: c.ay, px: c.bx, py: c.by, sgB: c.sj, s0B: T.cum[c.j] - ATAJO_LEN * 0.35, D: c.D });
+      }
+      // el vuelo: dura lo que tarda a ATAJO_V en llegar y la rampa lo tira para arriba lo justo
+      return Object.assign(base, {
+        modo: 'salto', ang: c.ang, hx: c.hx, hy: c.hy,
+        lx: c.lx, ly: c.ly, px: c.lx + c.hx * c.D, py: c.ly + c.hy * c.D, vz: c.vz, tL: c.tL, D: c.D,
+      });
+    });
+  }
+  // la altura del vuelo del atajo (sobre el piso de donde salió) a los t segundos
+  const atajoZ = (f, t) => RAMP_H + f.vz * t - 0.5 * ATAJO_G * t * t;
 
   // Lo que está parado adentro de lo manejable (faroles, árboles de la plaza):
   // el servidor lo choca y el cliente lo dibuja en el mismo lugar, así todo lo
@@ -1029,10 +1364,12 @@
   function trackWalls(T, s) {
     let L = WALL, R = WALL;
     for (const f of T.feats || []) {
-      if (f.t !== 'zone' && f.t !== 'narrow') continue;
+      if (f.t !== 'zone' && f.t !== 'narrow' && f.t !== 'desvio') continue;
       const d = spanAt(T, s, f);
       if (d < 0) continue;
-      if (f.t === 'narrow') { const h = narrowHalf(f, d); L = Math.min(L, h); R = Math.min(R, h); } else { L = zoneWall(f, d, -1); R = zoneWall(f, d, 1); }
+      if (f.t === 'narrow') { const h = narrowHalf(f, d); L = Math.min(L, h); R = Math.min(R, h); }
+      else if (f.t === 'desvio') { const o = desvioAt(f, d).out; if (f.sg > 0) R = Math.max(R, o); else L = Math.max(L, o); }
+      else { L = zoneWall(f, d, -1); R = zoneWall(f, d, 1); }
     }
     return [L, R];
   }
@@ -1277,7 +1614,10 @@
           pad: f.pad ? { lat: f.pad[0], hw: f.pad[1], s0: wrap(s0 + len), len: PAD_LEN } : null,
           ramp: { t: 'ramp', s0: wrap(s0 - RAMP_LEN), len: RAMP_LEN },
           land: { t: 'land', s0: wrap(s0 + len), len: LAND_LEN },
-          band: makeBand(T, s0 + len / 2, len / 2, k),
+          // solo: [de, hasta] de costado, si el corte es sólo del camino del medio
+          // (al lado pasa un desvío que lo rodea): entonces no hay cauce que siga
+          solo: f.solo || null,
+          band: f.solo || k === 'techo' ? null : makeBand(T, s0 + len / 2, len / 2, k),
         });
       } else if (f.t === 'bridge') {
         const len = f.len || 420, k = GAPS[f.k] ? f.k : 'canon', G = GAPS[k];
@@ -1319,6 +1659,26 @@
           splash: k === 'cornisa' ? (T.themeKey === 'hardcore' ? 2 : 0) : 1,
           roadL: road[0], roadR: road[1], wallL: wall[0], wallR: wall[1], taper: f.taper || Z.taper || ZONE_TAPER,
         }));
+        // lo que hay adentro de cada lugar y se choca (lo dibuja el render con la
+        // misma lista): columnas de la galería, máquinas de la planta, sombrillas
+        const zl = out[out.length - 1], len = zl.len, h01 = (n) => { const v = Math.sin(n * 127.1 + s0 * 0.013) * 43758.5453; return v - Math.floor(v); };
+        const poste = (d, lat, pk) => { const s = wrap(s0 + d), p = pointAt(T, s); out.push({ t: 'post', k: pk, s, lat, r: POSTS[pk].r, x: p.x + p.nx * lat, y: p.y + p.ny * lat, deZona: k }); };
+        if (k === 'galeria') {
+          // dos filas de columnas (por el medio se pasa; entre columna y vidriera, también)
+          for (let d = zl.taper + 120; d < len - zl.taper - 60; d += 260) for (const lat of [-140, 140]) poste(d, lat, 'columna');
+        } else if (k === 'planta') {
+          // las máquinas, en isla, alternando de lado: hay que serpentear entre ellas
+          let i = 0;
+          for (let d = zl.taper + 150; d < len - zl.taper - 100; d += 330, i++) poste(d, (i % 2 ? 1 : -1) * (60 + h01(i) * 70), 'maquina');
+        } else if (k === 'playa') {
+          // sombrillas clavadas en la arena (más cerca del agua, más)
+          let i = 0;
+          for (let d = zl.taper + 80; d < len - zl.taper; d += 150 + h01(i) * 120, i++) poste(d, (f.side || 1) * (-200 + h01(i + 50) * 480), 'sombrilla');
+        } else if (k === 'feria') {
+          // algún puesto que se salió de la fila
+          let i = 0;
+          for (let d = zl.taper + 200; d < len - zl.taper - 100; d += 420 + h01(i) * 200, i++) poste(d, (i % 2 ? 1 : -1) * 105, 'puesto');
+        }
       } else if (f.t === 'loma') {
         // lomas: a toda velocidad te hacen pegar un saltito (y en el aire no doblás)
         for (let i = 0; i < (f.n || 3); i++) out.push({ t: 'loma', k: f.k || 'tierra', s0: wrap(s0 + i * (f.gap || 250)), len: 70 });
@@ -1360,6 +1720,22 @@
         // dos hojas son rampas; el que llega rápido salta el canal, el lento cae
         const len = f.len || 520;
         out.push({ t: 'levadizo', s0, len, period: f.period || 16, ph: f.ph || 0, fall: 'agua', splash: 1, band: makeBand(T, s0 + len / 2, len / 2 - 30, 'canal') });
+      } else if (f.t === 'desvio') {
+        // el camino se divide: el de siempre sigue derecho (con lo que tenga) y
+        // otro se abre para un costado, rodea una isla (una manzana, un galpón,
+        // un bosque) y vuelve. Es más largo, pero se esquiva lo del medio
+        out.push({ t: 'desvio', s0, len: f.len || 1500, sg: f.lado || 1, sep: f.sep || 540, taper: f.taper || 460, lane: f.carril || 125, k: f.k || 'manzana' });
+      } else if (f.t === 'trafico') {
+        // autos (o camiones, vagonetas, un tranvía) que andan por la calle: para el
+        // mismo lado (se pasan) o de frente por el otro carril (se esquivan)
+        const k = f.k || 'auto';
+        const largo = { auto: 64, camion: 120, tranvia: 170, vagoneta: 54, colectivo: 140 }[k] || 64;
+        const ancho = { auto: 36, camion: 46, tranvia: 46, vagoneta: 40, colectivo: 46 }[k] || 40;
+        out.push({ t: 'trafico', s0, len: f.len || 2000, n: f.n || 4, v: f.v || 200, dir: f.dir || 1, lat: f.lat || 0, k, largo, ancho, ph: f.ph || 0 });
+      } else if (f.t === 'bola') {
+        // algo enorme que viene rodando por la calle (una roca, una bola de nieve):
+        // sale cada tanto desde atrás y se lleva puesto al que alcanza
+        out.push({ t: 'bola', s0, len: f.len || 2000, v: f.v || 360, period: f.period || 14, r: f.r || 70, k: f.k || 'roca', ph: f.ph || 0 });
       } else if (f.t === 'pad') {
         out.push({ t: 'pad', s0, len: f.len || 70 });   // franja turbo
       } else if (f.t === 'post') {
@@ -1481,14 +1857,95 @@
     const tot = 2 * (f.w + 120);
     return { active: true, lat: f.dir * (-(f.w + 120) + tot * (u / dur)), v: f.dir * tot / (dur * f.every) };
   }
+  // para dibujarlas: todas las piedras que se ven a la vez. Cada una baja rodando
+  // desde lejos por la ladera, cruza (eso es rocaAt) y sigue de largo cuesta abajo
+  // hasta perderse: ninguna aparece ni desaparece a la vista.
+  function rocasVista(f, t) {
+    const E = f.every, dur = 0.5, tot = 2 * (f.w + 120), v = tot / (dur * E), LEJOS = 1400;
+    const u = ciclo(t, E, f.ph), out = [];
+    const t0 = -(LEJOS - 120) / v, t1 = (2 * f.w + LEJOS + 120) / v;
+    for (let j = -4; j <= 4; j++) {
+      const tc = (u + j) * E;
+      if (tc < t0 || tc > t1) continue;
+      const rel = -(f.w + 120) + v * tc;                   // (negativo: todavía del lado de arriba)
+      const fuera = smooth01((Math.abs(rel) - f.w) / 200);  // afuera de la calle va dando tumbos
+      // (n: el número de piedra, fijo durante todo su recorrido: con eso cada una
+      // tiene siempre el mismo modelo y no salta de una a otra)
+      const n = Math.floor(t / E + f.ph) - j;
+      out.push({ lat: f.dir * rel, salto: fuera * Math.abs(Math.sin(tc * 4.2 + j)) * 26, giro: rel / f.r, id: j, n });
+    }
+    return out;
+  }
+  // desvío: dónde va el carril de afuera (c, desde el centro), su pared (out) y
+  // la isla del medio (de a hasta b, si ya hay lugar para una)
+  function desvioAt(f, d) {
+    const h = smooth01(Math.min(d, f.len - d) / f.taper), c = f.sep * h;
+    const out = Math.max(WALL, c + f.lane), a = ROAD + 34, b = c - f.lane;
+    return { h, c, out, a, b, isla: b - a > 30 };
+  }
+  // tráfico: dónde va el vehículo k (d a lo largo del tramo, lat de costado)
+  // Nunca sale de la calle: va por su carril hasta la punta del tramo, ahí da
+  // la vuelta en U (cruzando la calle) y vuelve por el otro carril. d a lo
+  // largo del tramo, lat de costado, (hd, hl) para dónde mira (en ejes de la calle).
+  function traficoAt(f, t, k) {
+    const tt = Math.max(0, t);
+    const a = Math.min(Math.abs(f.lat) || 70, ROAD - 40), sF = (f.dir > 0 ? 1 : -1) * (f.lat >= 0 ? 1 : -1), l0 = sF * a;
+    const Ls = Math.max(1, f.len - 2 * a), arc = Math.PI * a, P = 2 * Ls + 2 * arc;
+    const u = ((((k / f.n + f.ph) * P + f.v * tt) % P) + P) % P;
+    let d, lat, hd, hl;
+    if (u < Ls) { d = a + u; lat = l0; hd = 1; hl = 0; }
+    else if (u < Ls + arc) { const p = (u - Ls) / a; d = f.len - a + a * Math.sin(p); lat = l0 * Math.cos(p); hd = Math.cos(p); hl = -sF * Math.sin(p); }
+    else if (u < 2 * Ls + arc) { d = f.len - a - (u - Ls - arc); lat = -l0; hd = -1; hl = 0; }
+    else { const p = (u - 2 * Ls - arc) / a; d = a - a * Math.sin(p); lat = -l0 * Math.cos(p); hd = -Math.cos(p); hl = sF * Math.sin(p); }
+    return { d, lat, hd, hl, enCalle: true };
+  }
+  // la bola: dónde va (o null si todavía no salió / ya pasó)
+  function bolaAt(f, t) {
+    if (t <= 0) return null;
+    // entra rodando en diagonal desde la ladera, baja por la calle y al final se
+    // va en diagonal cuesta abajo (a una velocidad de costado creíble: no cruza
+    // medio mapa de un salto)
+    const E = bolaE(f);
+    const u = (((t / f.period + f.ph) % 1) + 1) % 1, d = u * f.period * f.v - E;
+    if (d > f.len + E) return null;
+    return bolaEn(f, d);
+  }
+  // dónde está la bola (x, y) cuando recorrió d: por la calle, lo que dice
+  // bolaEn; al entrar y al salir, en línea recta y en diagonal por la ladera
+  function bolaPos(T, f, d) {
+    if (d >= 0 && d <= f.len) { const b = bolaEn(f, d), p = pointAt(T, f.s0 + d); return [p.x + p.nx * b.lat, p.y + p.ny * b.lat]; }
+    const fin = d > f.len, dd = fin ? f.len : 0, b = bolaEn(f, dd), p = pointAt(T, f.s0 + dd);
+    const lado = (f.lado || 1) * (fin ? -1 : 1), fw = fin ? 1 : -1, k = fin ? d - f.len : -d;
+    const dx = (p.ux * fw + p.nx * lado) * Math.SQRT1_2, dy = (p.uy * fw + p.ny * lado) * Math.SQRT1_2;
+    return [p.x + p.nx * b.lat + dx * k, p.y + p.ny * b.lat + dy * k];
+  }
+  // cuánto recorre afuera de la calle al entrar y al salir (lo que entre en el ciclo)
+  function bolaE(f) { return Math.max(200, Math.min(900, (f.period * f.v - f.len) / 2 - 20)); }
+  // dónde está la bola cuando recorrió d (para dibujar su camino entero)
+  function bolaEn(f, d) {
+    const E = bolaE(f), LEJOS = WALL + 0.7 * E;
+    const enc = 70 * Math.sin(d / 340 + f.ph * 5);
+    const fuera = d < 0 ? smooth01(-d / E) : d > f.len ? smooth01((d - f.len) / E) : 0;
+    const lado = d < 0 ? (f.lado || 1) : -(f.lado || 1);
+    const lat = enc * (1 - fuera) + lado * LEJOS * fuera;
+    // (choca siempre que esté adentro de las paredes, también al entrar y al
+    // salir: si se ve en la calle, se choca)
+    return { d, lat, giro: d / f.r, enCalle: Math.abs(lat) < WALL + f.r * 0.5 };
+  }
   // levadizo: cuánto se levantó (0 bajo, 1 arriba del todo), si suena la alarma
   // y hasta dónde llega la punta de cada hoja (desde su bisagra)
   const LEV_ANG = 1.15;
+  // hasta qué ángulo la hoja es una rampa que se puede subir (más, es una pared)
+  const LEV_RAMPA = 0.42;
   function levadizoAt(f, t) {
     if (t <= 0) return { a: 0, warn: false, tip: f.len / 2 };
     const u = ciclo(t, f.period, f.ph);
-    const a = u < 0.55 ? 0 : u < 0.65 ? smooth01((u - 0.55) / 0.1) : u < 0.86 ? 1 : u < 0.96 ? 1 - smooth01((u - 0.86) / 0.1) : 0;
-    return { a, warn: u > 0.42 && u < 0.97, tip: (f.len / 2) * Math.cos(a * LEV_ANG) };
+    // primero sube despacio hasta quedar como rampa (la ventana para saltarlo),
+    // después se para del todo (pared), y al final baja
+    const RA = 0.36 / LEV_ANG;
+    const a = u < 0.5 ? 0 : u < 0.64 ? RA * smooth01((u - 0.5) / 0.14) : u < 0.7 ? RA + (1 - RA) * smooth01((u - 0.64) / 0.06)
+      : u < 0.86 ? 1 : u < 0.96 ? 1 - smooth01((u - 0.86) / 0.1) : 0;
+    return { a, warn: u > 0.4 && u < 0.97, tip: (f.len / 2) * Math.cos(a * LEV_ANG) };
   }
   // autoelevador: lat dónde está
   function gruaAt(f, t) {
@@ -1500,6 +1957,81 @@
     if (t <= 0) return 0;
     const u = ciclo(t, f.period, f.ph);
     return u < 0.45 ? 0 : u < 0.78 ? 0.5 : 1;    // 2 segundos rajándose antes de abrirse
+  }
+
+  // ------------------------------------------------------------- lo que se choca
+  // LA lista: qué es sólido de cada cosa de la pista en el tiempo t, y con qué
+  // forma. La simulación choca contra esto, el dibujo usa estas medidas y el
+  // chequeo automático (R3D.auditarChoques) compara las dos cosas en cada mapa.
+  //   tramo: un bloque en coordenadas de pista (s0..s0+len, de costado la..lb)
+  //   caja:  un rectángulo girado (centro x,y; ángulo a; medio largo hx, medio ancho hz)
+  //   cil:   un círculo (x, y, r)
+  // Cada forma lleva qué hace al chocarla (ef) y, si se mueve, su velocidad.
+  const GRUA_CAJA = { c: 23, hx: 53, hz: 25 };   // el autoelevador: de la cola (-30) a la carga (+76)
+  //   isla:  la isla de una bifurcación (de costado, off ± forkHalf a lo largo)
+  const CHOCAN = new Set(['block', 'piston', 'barrera', 'tren', 'post', 'grua', 'trafico', 'bola', 'roca', 'fork']);
+  // desde qué altura del pistón se choca (y se dibuja a la altura del auto)
+  const ROCA_CERCA = 520;              // hasta dónde (de costado) se choca una piedra que rueda
+  const PISTON_SOLIDO = 0.09;          // (la tapa, de 6, asoma 44·k: a 0.09 llega a 10)
+  function solidos(T, f, t) {
+    if (!CHOCAN.has(f.t)) return [];
+    const tramo = (la, lb, side, extra) => Object.assign({ k: 'tramo', s0: f.s0, len: f.len, la, lb, side: side || 0 }, extra);
+    switch (f.t) {
+      case 'fork': return [{ k: 'isla', s0: f.s0, len: f.len, off: f.off || 0, fk: f, ef: 'pared' }];
+      case 'block': return [tramo(f.la, f.lb, f.side, { ef: 'pared' })];
+      case 'piston': return pistonAt(f, t) > PISTON_SOLIDO ? [tramo(f.la, f.lb, f.side, { ef: 'pared' })] : [];
+      case 'barrera': return barreraAt(f, t) > 0.6 ? [tramo(f.la, f.lb, 0, { ef: 'pared' })] : [];
+      case 'tren': {
+        const tr = trenAt(f, t);
+        return tr.active ? [tramo(tr.x - f.largo / 2, tr.x + f.largo / 2, 0, { ef: 'tren', vl: tr.vx })] : [];
+      }
+      case 'post': {
+        const F = f.forma;
+        return [F && F.k === 'caja' ? { k: 'caja', x: f.x, y: f.y, a: F.a, hx: F.hx, hz: F.hz, ef: 'pared' }
+          : { k: 'cil', x: f.x, y: f.y, r: F ? F.r : f.r, ef: 'pared' }];
+      }
+      case 'grua': {
+        const gr = gruaAt(f, t), p = pointAt(T, f.s), sg = Math.sign(gr.v || 1), l = gr.lat + sg * GRUA_CAJA.c;
+        return [{ k: 'caja', x: p.x + p.nx * l, y: p.y + p.ny * l, a: Math.atan2(p.ny * sg, p.nx * sg), hx: GRUA_CAJA.hx, hz: GRUA_CAJA.hz, ef: 'pared' }];
+      }
+      case 'trafico': {
+        const out = [];
+        for (let k = 0; k < f.n; k++) {
+          const v = traficoAt(f, t, k);
+          if (!v.enCalle) continue;
+          const p = pointAt(T, f.s0 + v.d), hx = p.ux * v.hd + p.nx * v.hl, hy = p.uy * v.hd + p.ny * v.hl;
+          out.push({ k: 'caja', x: p.x + p.nx * v.lat, y: p.y + p.ny * v.lat, a: Math.atan2(hy, hx), hx: f.largo / 2, hz: f.ancho / 2, ef: 'vehiculo', vx: hx * f.v, vy: hy * f.v, i: k });
+        }
+        return out;
+      }
+      case 'bola': {
+        // (en todo su recorrido: por la ladera puede cruzar otro tramo de la
+        // calle, como en una bajada en zigzag; si el auto la toca, se choca)
+        const b = bolaAt(f, t);
+        if (!b) return [];
+        const [x, y] = bolaPos(T, f, b.d);
+        const p = pointAt(T, f.s0 + Math.max(0, Math.min(f.len, b.d)));
+        return [{ k: 'cil', x, y, r: f.r, ef: 'aplasta', ux: p.ux, uy: p.uy, v: f.v }];
+      }
+      case 'roca': {
+        // (las que están cerca de su calle, también en un lugar ancho; más lejos
+        // van por la ladera, y se hacen pedazos antes de llegar a otro tramo)
+        const p = pointAt(T, f.s);
+        return rocasVista(f, t).filter((rc) => Math.abs(rc.lat) < ROCA_CERCA)
+          .map((rc) => ({ k: 'cil', x: p.x + p.nx * rc.lat, y: p.y + p.ny * rc.lat, r: f.r, ef: 'golpe' }));
+      }
+    }
+    return [];
+  }
+  // hasta dónde puede llegar (a lo largo de la pista) lo sólido de f: para
+  // descartar rápido las que están lejos del auto
+  // (null: puede estar en cualquier lado, se mira siempre)
+  function alcanceSolido(f) {
+    if (f.t === 'bola') return null;
+    if (f.t === 'trafico') return { s0: f.s0 - f.largo, len: f.len + 2 * f.largo };
+    if (f.s0 != null && f.len != null) return { s0: f.s0, len: f.len };
+    const r = f.t === 'grua' ? GRUA_CAJA.c + GRUA_CAJA.hx : f.t === 'roca' ? f.r + 40 : Math.max(f.r || 0, f.forma ? f.forma.rb : 0);
+    return { s0: f.s - r - 40, len: 2 * r + 80 };
   }
 
   // ¿Ese costado de la calle tiene rampa en ese salto?
@@ -1539,6 +2071,10 @@
       }
       if (f.t === 'loma') {
         if (spanAt(T, s, { s0: f.s0 - 60, len: f.len + 120 }) >= 0) return true;
+        continue;
+      }
+      if (f.t === 'atajo') {
+        if (lat * f.sg > ROAD - 70 && spanAt(T, s, { s0: f.s0 - 80, len: f.len + 160 }) >= 0) return true;
         continue;
       }
       if (f.t === 'block') {
@@ -1619,9 +2155,10 @@
   const api = {
     ROAD, CURB, WALL, STEP, RAMP_LEN, RAMP_H, LAND_LEN, PAD_LEN, JUMP_H, FORK_TAPER, BRIDGE_FUNNEL, NARROW_FUNNEL,
     JUMPS, GAPS, HOLES, SURFACES, BLOCKS, ZONES, ZONE_TAPER, POSTS, ELEV_RAMP, ELEV_GAP,
-    zoneK, zoneRoad, zoneWall, seaAt, elevAt, altAt, biomeAt, trackWalls, onRamp, ROCA_CORTE,
+    zoneK, zoneRoad, zoneWall, seaAt, elevAt, altAt, ATAJO_G, ATAJO_V, CAMINO_W, atajoZ, padBorde, biomeAt, trackWalls, onRamp, ROCA_CORTE,
     mundoSuma, mundoCava, mundoAlto, baseAlto, distPoli, distPoliZ, vn,
-    trenAt, pistonAt, barreraAt, rocaAt, gruaAt, hieloAt, levadizoAt, LEV_ANG,
+    solidos, alcanceSolido, GRUA_CAJA, CHOCAN, PISTON_SOLIDO, bolaPos,
+    trenAt, pistonAt, barreraAt, rocaAt, rocasVista, gruaAt, hieloAt, levadizoAt, LEV_ANG, LEV_RAMPA, desvioAt, traficoAt, bolaAt, bolaEn, bolaE,
     THEMES, TRACK_DEFS, ARENA_DEFS, buildTrack, buildArena,
     project, projectGlobal, pointAt, spanAt, forkHalf, holeGap, hazardAt, smooth01,
     narrowHalf, bandShift, bandHalf, bandHit, sceneryAt,

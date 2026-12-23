@@ -154,9 +154,11 @@ En el lobby, en **Pistas**, el anfitrión elige si se corre en las chicas, en la
 
 | Pista | Qué tiene |
 | --- | --- |
-| Paso del Cóndor | Larga en la calle principal del pueblo del valle (manzanas, calles laterales, la plaza con la iglesia). Sale por el paso a nivel del tren, cruza el arroyo donde se cayó el puente y sube en horquillas por la cara sur de la montaña: troncos que perdió el camión de la tala, piedras que caen de la ladera, la nieve, un paso entre rocas. Arriba, el centro de esquí con el telesilla y un alud; el túnel que atraviesa el hombro de la montaña, el puente sobre la quebrada del río, la bajada rápida en escalones (con crestas donde se vuela), la represa sin baranda con el lago de un lado y el paredón del otro, las curvas del oeste por el bosque y la entrada al pueblo. |
-| Bahía Alta | De noche. Larga en la costanera, con el mar de un lado (rambla con palmeras) y la ciudad del otro. Entra al centro por el peaje y trepa la cuesta del cerro en escalones (en cada lomo se vuela, y justo pasando uno hay una obra), con el barrio colgado de la ladera y el teleférico arriba. En la cima, el parque y el túnel; después, el mirador sobre la ciudad y la bajada por el viaducto sobre el arroyo. Abajo, el puerto: el tren, contenedores, autoelevadores y el **puente levadizo** del canal. Termina con la punta del faro y el puente sobre la boca del canal. |
-| Barranca Roja | En el desierto. Larga en el pueblo minero de adobe de la meseta del oeste; cruza la vía del mineral y la llanura con lomas, llega al borde del cañón y baja en zigzag por la pared hasta el fondo. Abajo, la vega verde junto al río: un paso entre rocas con piedras que ruedan, el arroyo que baja de la pared (se salta) y un derrumbe. Cruza el río por el **puente colgante**, sube colgada de la pared del este y atraviesa un espolón por el túnel. En la meseta del este, la mina a cielo abierto con los camiones bajando por las terrazas y el camión que cruza la calle; vuelve al oeste por el **viaducto** que pasa a 300 de altura sobre el cañón. |
+| Paso del Cóndor | Larga en la calle principal del pueblo del valle (manzanas, calles laterales, la plaza con la iglesia), con autos para los dos lados. Sale por el paso a nivel del tren; en el aserradero, el camión de la tala volcó los troncos: se pasa entre ellos o se rodea por el patio. Cruza el arroyo donde se cayó el puente y sube en horquillas por la cara sur de la montaña, entre camiones que suben despacio y colectivos que bajan de frente, piedras que caen de la ladera, la nieve y un paso entre rocas. Arriba, el campo de nieve abierto del centro de esquí con el telesilla y un alud; el túnel que atraviesa el hombro de la montaña, el puente sobre la quebrada del río, la bajada rápida en escalones (con crestas donde se vuela) con una bola de nieve gigante que baja detrás tuyo, la represa sin baranda con el lago de un lado y el paredón del otro, las curvas del oeste (otra roca rodando), el lecho del arroyo, el campo abierto y el atajo que salta el zanjón antes del pueblo (o la vuelta larga por el galpón). |
+| Bahía Alta | De noche. No hay ruta: la vuelta es una sucesión de lugares, y lo que se maneja es el lugar mismo. Se larga en la **playa** (arena, sombrillas, el mar al costado, sin baranda). Sigue por la **feria** (calle angosta entre puestos), la **galería** comercial por adentro (columnas, vidrieras y la fuente en el medio) y el **pasaje de escaleras** del cerro entre las casas (en cada tramo se vuela). Arriba, el parque, el túnel y el mirador. Baja por la **autopista en obra**: el viaducto sin terminar, con dos tramos que faltan y se saltan, y una bobina de cable rodando detrás. Entra a la **playa de contenedores** (pilas, grúas pórtico, el tren) y a la **fábrica pesquera** por adentro (máquinas, prensas, el autoelevador). Cruza el **puente levadizo** y el **muelle** de madera, con agua de los dos lados, y sigue por el cabo del faro y el **barrio de pescadores** (los autos salen de las calles laterales). Sube por la rampa de carga a los **techos** y va de techo en techo saltando los pasillos hasta bajar de nuevo a la playa. |
+| Barranca Roja | En el desierto. Larga en el pueblo minero de adobe de la meseta del oeste; cruza la vía del mineral y la llanura abierta con lomas, llega al borde del cañón y baja en zigzag por la pared con rocas enormes rodando detrás. Abajo, la vega verde junto al río: el lecho del río con piedras que ruedan, el arroyo que baja de la pared (se salta, o se rodea por detrás de las rocas) y un derrumbe. Cruza el río por el **puente colgante**, sube colgada de la pared del este y atraviesa un espolón por el túnel. En la meseta del este, la mina a cielo abierto: vagonetas por la ruta, la planta por adentro, los camiones bajando por las terrazas y el que cruza la calle; el campo y la ruta rota entre rocas (o la vuelta). Vuelve al oeste por el **viaducto** que pasa a 300 de altura sobre el cañón, el salar sin carriles, el atajo que salta un barranco (o la vuelta por los cardones) y los camiones de la ruta de frente. |
+
+**Caminos que se dividen:** en los mapas mega la calle se abre alrededor de una isla (un galpón, una manzana, rocas, cardones): el camino del medio es más corto pero tiene algo (un salto, aceite, pozos, troncos); el de afuera es más largo y limpio. **Tránsito:** autos, camiones, colectivos, tranvías y vagonetas que andan por la calle; los que vienen de frente, si los chocás rápido, te revolean. **Bolas:** una roca o una bola de nieve enorme baja rodando detrás tuyo, más rápido que el que va lento. **Otros pisos:** campo abierto, el lecho de un río y por adentro de un galpón.
 
 **Puente levadizo:** cada tanto se levanta (antes titilan las luces rojas de las torres). Levantado, las dos hojas son rampas: el que llega rápido salta el canal; el que llega lento cae al agua.
 
@@ -174,19 +176,11 @@ En el lobby, en **Pistas**, el anfitrión elige si se corre en las chicas, en la
 | Gran Ciudad | Esquinas a 90° y autopista | La avenida, el túnel del bajo, una calle en obra, la plaza del centro con una manzana en el medio, aceite, la chicana entre paredones, el peaje, lomos de burro, el canal con el puente cortado, la autopista (con un bache) que cruza la avenida por arriba y el barrio. |
 | Gran Cañón | Un 8 enorme | El pueblito de la estación, la huella por las mesetas con lomas, un barranco con dos montículos, médanos con pozos, el puente del cruce, el lago seco sin carriles con rocas sueltas, el cañón que serpentea (con rocas que ruedan y un derrumbe), el oasis y otro barranco antes de volver a cruzar el medio. |
 
-**Empujones:** los choques entre autos son física pura. La fuerza se aplica en el punto donde
-se tocan: si empujás la **cola** de otro hacia la izquierda, su trompa se va de a poco hacia la
-derecha (y al revés). Mientras más sostenés el empuje, más lo cruzás; si soltás, sus gomas lo
-enderezan. Empujando justo al medio, sólo lo llevás para adelante.
+**Saltos:** son físicos. En una rampa el auto sube por ella y sale volando del labio con la velocidad que traía y el ángulo de la rampa. La gravedad es baja, y aterriza cuando toca el piso, no después de un tiempo fijo. Si llegás lento a la rampa, no cruzás. En el aire, con el volante girás el auto y torcés un poco la trayectoria, y con el freno le cortás algo de envión.
 
-**Power-ups** (cajas amarillas): ⚡ Turbo · 🚀 Misil teledirigido · 💣 Mina · 🛢️ Aceite ·
-🛡️ Escudo · 💥 Onda expansiva · 🪝 Gancho ·
-🚧 Barrera (una valla de obra atrás que corta media calle 7 s; un misil la rompe) ·
-💨 Humo (una nube atrás: el que la cruza no ve casi nada) ·
-🔀 Intercambio (cambiás de lugar con el auto que va justo adelante; en la arena, con el que tenés de frente) ·
-⛓️ Cadena (te encadenás 5 s al auto más cercano: si uno se aleja, arrastra al otro) ·
-🧲 Imán (3 s: los autos cerca tuyo son atraídos hacia vos) ·
-🥊 Rebote (6 s: el que te choca sale despedido y vos casi ni te movés).
+**Caídas:** si te tirás por un precipicio y abajo hay otra calle, caés en ella y seguís corriendo. Si abajo no hay calle, el auto cae hasta el suelo y ahí explota.
+
+**Empujones:** sin animaciones: es todo física. Un contacto lento no rebota: se queda apoyado y empuja. Si empujás de costado una punta de otro auto (la cola o la trompa), esas gomas van perdiendo agarre mientras sigas haciendo fuerza, y el auto gira de a poco hasta quedar mirando para atrás. Un toque corto lo cruza un poco y se endereza.
 
 **Rebufo:** si vas pegado atrás de otro auto (hasta ~300 de distancia, mirando para el mismo lado) andás hasta un 12 % más rápido. Se ven rayitas de aire a los costados. La barrera y el humo le salen más
 al que va adelante, para defenderse.
@@ -194,6 +188,8 @@ al que va adelante, para defenderse.
 El **🪝 gancho** es para remontar: sale casi siempre a los que van últimos y se cuelga del auto
 más adelantado que alcance la soga (hasta 1500 px), que te lleva de un tirón hasta donde está.
 Si no hay nadie lo bastante adelante, se convierte en un turbo.
+
+**Cajas:** hay pocas a propósito, para que un poder sea un premio: en la pista, una fila de cajas amarillas cada ~2600 y una caja negra cada ~3900. Una caja tarda 7 segundos en volver (la negra, 11).
 
 **Anti-poderes** (cajas negras, repartidas por el mapa): se guardan en una ranura aparte y, al
 tirarlos, le pegan a **todos** los demás autos a la vez.

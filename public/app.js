@@ -24,7 +24,7 @@
   const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   if (isTouch) document.body.classList.add('touch');
 
-  const INTERP = 0.1; // segundos de colchón para interpolar
+  const INTERP = 0.12; // segundos de colchón para interpolar (el máximo: se adapta a la red)
 
   // ------------------------------------------------------------------ estado
   const S = {
@@ -483,6 +483,10 @@
     s.recv = performance.now() / 1000;
     const off = s.recv - s.k;
     if (S.off == null || off < S.off) S.off = off; else S.off += (off - S.off) * 0.003;
+    // cuánto se atrasan las instantáneas (el pico reciente, que se olvida de a poco):
+    // el colchón para interpolar alcanza para eso y no más
+    const tarde = off - S.off;
+    S.tarde = Math.max(tarde, (S.tarde == null ? 0.05 : S.tarde) * 0.985);
     S.snaps.push(s);
     if (S.snaps.length > 90) S.snaps.splice(0, S.snaps.length - 90);
   }
@@ -493,7 +497,12 @@
     if (!W) return;
     const arr = S.snaps.filter((s) => s.w === W.id);
     if (!arr.length) return;
-    const rk = now / 1000 - S.off - INTERP;
+    // colchón: un intervalo entre instantáneas más el atraso que se viene viendo
+    // (con buena conexión ~50 ms en vez de 100; si la red se pone irregular, crece
+    // hasta INTERP). Se mueve despacio para que el tiempo no pegue saltos.
+    const meta = clamp(0.034 + (S.tarde || 0) + 0.01, 0.045, INTERP);
+    S.interp = S.interp == null ? INTERP : S.interp + (meta - S.interp) * (meta > S.interp ? 0.08 : 0.01);
+    const rk = now / 1000 - S.off - S.interp;
     let i = arr.length - 1;
     while (i > 0 && arr[i].k > rk) i--;
     const a = arr[i], b = arr[Math.min(i + 1, arr.length - 1)];
@@ -606,16 +615,8 @@
     switch (e.e) {
       case 'boom': explosion(e.x, e.y, null, false); SFX.boom(); S.shake = Math.max(S.shake, 0.25); break;
       case 'elim':
-        if (e.h) {
-          // se estrelló en el fondo del precipicio: sube una nube de polvo y humo
-          SFX.boom(); SFX.elim(); S.shake = Math.max(S.shake, 0.35);
-          fx3('polvo', e.x, e.y, { big: true, c: 0x8a7a6a });
-          for (let i = 0; i < 26; i++) {
-            const an = Math.random() * TAU, sp = rand(20, 140);
-            part({ k: 'smoke', x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, life: rand(0.8, 1.6), max: 1.6, size: rand(18, 30), grow: 40, drag: 1.5, color: '#8a7a6a' });
-          }
-          break;
-        }
+        // (el que se cayó y ya reventó contra el piso: la explosión ya se vio)
+        if (S.estrellados && S.estrellados.has(e.id)) { S.estrellados.delete(e.id); SFX.elim(); break; }
         explosion(e.x, e.y, e.c, true); SFX.bigBoom(); SFX.elim(); S.shake = Math.max(S.shake, 0.6);
         break;
       case 'spk': sparks(e.x, e.y, e.n, e.c); break;
@@ -686,7 +687,6 @@
           part({ k: 'smoke', x: e.x + rand(-25, 25), y: e.y + rand(-25, 25), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.7, 1.4), max: 1.4, size: rand(20, 40), grow: 50, drag: 2.5, light: true });
         }
         for (let i = 0; i < 14; i++) part({ k: 'spark', x: e.x, y: e.y, vx: rand(-380, 380), vy: rand(-380, 380), life: 0.4, max: 0.4, size: 3, drag: 3, color: '#ffb347' });
-        part({ k: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, life: 0.4, max: 0.4, size: e.r, drag: 0 });
         break;
       case 'land':
         SFX.land();
@@ -1012,6 +1012,14 @@
         else R3.setScene({ kind: 'track', map: S.attract.T, decor: S.attract.decor });
       }
       R3.frame(S, time);
+      // los que cayeron por un precipicio y tocaron el piso: explotan ahí
+      if (S.choques && S.choques.length) {
+        for (const ch of S.choques) {
+          explosion(ch.x, ch.y, ch.c, true); SFX.bigBoom(); S.shake = Math.max(S.shake, 0.5);
+          (S.estrellados || (S.estrellados = new Set())).add(ch.id);
+        }
+        S.choques.length = 0;
+      }
     }
     // HUD 2D sobre la escena
     ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
