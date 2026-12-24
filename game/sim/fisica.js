@@ -21,9 +21,12 @@ const LOAD_K = 0.00045;        // transferencia de peso al acelerar y frenar
 const YAW_DAMP = 0.7;          // rozamiento de guiñada
 // Volante progresivo: un toque corrige apenas y mantenerlo dobla cada vez más.
 // Si lo seguís manteniendo, la cola se suelta de a poco y el auto derrapa.
-const STEER_MIN = 0.36;        // lo que gira la rueda con un toque
-const STEER_RAMP = 0.45;       // segundos hasta tener el volante a fondo
-const DRIFT_START = 0.35;      // mantenido más que esto, empieza el derrape
+// el volante: un toque gira poquito y, mientras lo mantenés, el giro crece cada
+// vez más rápido (una curva que acelera: (t / STEER_RAMP)^STEER_CURVA)
+const STEER_MIN = 0.2;        // lo que gira la rueda con un toque
+const STEER_RAMP = 0.65;       // segundos hasta tener el volante a fondo
+const STEER_CURVA = 1.5;       // cuánto acelera el giro (1 = parejo; más = arranca más lento)
+const DRIFT_START = 0.6;       // mantenido más que esto, empieza el derrape (ya doblando fuerte)
 const DRIFT_RAMP = 0.8;        // y tarda esto en llegar al máximo
 const REAR_STABLE = 1.2;       // sin derrape la cola agarra de más: el auto va firme
 const REAR_DRIFT = 0.62;       // lo que pierde la cola con el derrape a fondo
@@ -62,8 +65,9 @@ export function stepCar(g, W, c, dt) {
   if (dirIn && c.hold > DRIFT_START) c.drift = Math.min(driftCap, c.drift + dt / DRIFT_RAMP);
   else c.drift = Math.max(0, c.drift - dt * (dirIn ? 1.1 : 2.2));
   // (el bot no mantiene apretado: dobla lo que le hace falta, como con un volante)
-  const ramp = c.bot ? c.bot.mag : STEER_MIN + (1 - STEER_MIN) * smooth01(c.hold / STEER_RAMP);
-  const mag = c.drift > 0.25 ? 1 : ramp;
+  const ramp = c.bot ? c.bot.mag : STEER_MIN + (1 - STEER_MIN) * Math.pow(clamp(c.hold / STEER_RAMP, 0, 1), STEER_CURVA);
+  // (derrapando, el volante va un poco más, pero sin saltar a fondo de golpe)
+  const mag = c.drift > 0.25 ? Math.min(1, ramp + 0.25 * c.drift) : ramp;
   const tgt = dirIn * mag;
   c.steer += clamp(tgt - c.steer, -dt * 8, dt * 8);
 

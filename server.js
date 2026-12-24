@@ -18,7 +18,7 @@ const require = createRequire(import.meta.url);
 const PORT = process.env.PORT || 3000;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_IDLE_MS = 3 * 60_000; // sala vacía se borra a los 3 minutos
-const SNAP_MS = 33;
+const SNAP_MS = 16;      // una instantánea por paso (60 por segundo): menos colchón, menos latencia
 const META_MS = 100;
 const MAX_TV = 6;
 

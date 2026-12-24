@@ -22,7 +22,10 @@ export function hit(g, W, c, kind, sx, sy) {
     vibrate(g, c.p, 120);
   } else {
     c.spin = kind === 'wave' ? GOLPE_T * 0.7 : GOLPE_T; c.invuln = 0.9; c.hitFlash = 0.5;
-    empujon(c, sx, sy, kind === 'wave' ? 260 : 300);
+    // (lo que explota pegado al auto —el cohete, la mina que pisás— no es un
+    // empujón: te frena casi todo, te despide de costado y te hace trompear)
+    if (kind === 'missile' || kind === 'mine') reventarEn(c, sx, sy);
+    else empujon(c, sx, sy, kind === 'wave' ? 260 : 300);
     vibrate(g, c.p, [90, 40, 180]);
     if (W.game === 'battle') damage(g, W, c, 1);
     if (W.game === 'corona' && W.crown.holder === c) dropCrown(g, W);         // y la corona sale volando
@@ -50,6 +53,19 @@ function empujon(c, sx, sy, J, queda = 0.35) {
   c.vx = c.vx * queda + jx * ca - jy * sa; c.vy = c.vy * queda + jx * sa + jy * ca;
   c.av = clamp(c.av + (rx * jy - ry * jx) / CAJA_I, -11, 11);
 }
+// Una explosión pegada al auto (en x, y): pierde casi todo lo que traía, sale
+// despedido para el costado contrario a donde reventó (y un poco para adelante o
+// atrás) y trompea para ese lado, con las gomas sueltas un rato largo.
+function reventarEn(o, x, y) {
+  if (x == null) { x = o.x - Math.cos(o.a) * 30; y = o.y - Math.sin(o.a) * 30; }
+  const dx = o.x - x, dy = o.y - y, ca = Math.cos(o.a), sa = Math.sin(o.a);
+  const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+  const lado = Math.abs(ly) > 2 ? Math.sign(ly) : (Math.random() < 0.5 ? -1 : 1);
+  o.vx = o.vx * 0.2 + (-sa * lado) * 330 + ca * Math.sign(lx || 1) * 90;
+  o.vy = o.vy * 0.2 + (ca * lado) * 330 + sa * Math.sign(lx || 1) * 90;
+  o.av = clamp(o.av + lado * (lx >= 0 ? -1 : 1) * rand(7, 10), -11, 11);
+  o.spin = GOLPE_T * 2;
+}
 // La explosión de una mina: una onda expansiva. Al que la pisó lo levanta (las
 // gomas quedan en el aire: pierde casi todo lo que traía y sale cruzado, girando
 // para el lado que le pegó la onda) y a los de alrededor los empuja para afuera,
@@ -62,15 +78,7 @@ export function explotar(g, W, x, y, z, pisa) {
     const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy);
     if (o !== pisa && d > MINA_R) continue;
     if (o === pisa) {
-      if (!hit(g, W, o, 'mine', x, y)) continue;
-      // (la onda sale de abajo del auto: lo despide para un costado y lo hace trompear)
-      const ca = Math.cos(o.a), sa = Math.sin(o.a);
-      const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
-      const lado = Math.abs(ly) > 2 ? Math.sign(ly) : (Math.random() < 0.5 ? -1 : 1);
-      o.vx = o.vx * 0.2 + (-sa * lado) * 330 + ca * Math.sign(lx || 1) * 90;
-      o.vy = o.vy * 0.2 + (ca * lado) * 330 + sa * Math.sign(lx || 1) * 90;
-      o.av = clamp(o.av + lado * (lx >= 0 ? -1 : 1) * rand(7, 10), -11, 11);
-      o.spin = GOLPE_T * 2;          // un rato largo con las gomas sueltas
+      hit(g, W, o, 'mine', x, y);      // (reventarEn: la explosión pegada al auto)
     } else {
       const k = 1 - d / MINA_R;
       if (d < MINA_R * 0.45) { hit(g, W, o, 'wave', x, y); continue; }

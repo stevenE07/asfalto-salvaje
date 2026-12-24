@@ -124,6 +124,15 @@ function onSnap(s) {
   if (S.snaps.length > 90) S.snaps.splice(0, S.snaps.length - 90);
 }
 
+// Tu auto se ve con el mismo colchón que los demás (si se dibujaba adelantado,
+// temblaba con cada corrección y en un choque parecía atravesar al otro, que se
+// ve en el pasado). Lo único inmediato: las ruedas doblan apenas apretás.
+function alDia() {
+  const v = S.me.id && S.cars.get(S.me.id);
+  if (!v || !v.alive) return;
+  const quiere = (S.input.r ? 1 : 0) - (S.input.l ? 1 : 0);
+  if (quiere) v.steer = quiere * Math.max(Math.abs(v.steer), 0.2);   // (lo que gira un toque: ver fisica.js)
+}
 // Interpola el estado del mundo para el instante de render
 export function sampleWorld(now) {
   const W = S.world;
@@ -133,7 +142,8 @@ export function sampleWorld(now) {
   // colchón: un intervalo entre instantáneas más el atraso que se viene viendo
   // (con buena conexión ~50 ms en vez de 100; si la red se pone irregular, crece
   // hasta INTERP). Se mueve despacio para que el tiempo no pegue saltos.
-  const meta = clamp(0.034 + (S.tarde || 0) + 0.01, 0.045, INTERP);
+  // (con 60 instantáneas por segundo, el intervalo es de 17 ms)
+  const meta = clamp(0.017 + (S.tarde || 0) + 0.015, 0.035, INTERP);
   S.interp = S.interp == null ? INTERP : S.interp + (meta - S.interp) * (meta > S.interp ? 0.08 : 0.01);
   const rk = now / 1000 - S.off - S.interp;
   let i = arr.length - 1;
@@ -172,6 +182,7 @@ export function sampleWorld(now) {
     v.isBot = p ? p.kind === 'bot' : false;
   }
   for (const id of [...S.cars.keys()]) if (!seen.has(id)) S.cars.delete(id);
+  alDia();
   // misiles
   const mb = new Map(b.m.map((m) => [m[0], m]));
   S.missiles = a.m.map((ma) => { const m2 = mb.get(ma[0]) || ma; return { id: ma[0], x: lerp(ma[1], m2[1], t), y: lerp(ma[2], m2[2], t), a: angLerp(ma[3], m2[3], t), z: lerp(ma[4] || 0, m2[4] || 0, t) }; });
