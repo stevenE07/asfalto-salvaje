@@ -401,3 +401,4 @@ const SFX = (() => {
     click() { if (ok('clk', 0.03)) tone(1200, 0.04, 'square', 0.08); },
   };
 })();
+export default SFX;

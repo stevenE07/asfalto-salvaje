@@ -3,11 +3,12 @@
   "version": "1.0.0",
   "description": "Juego de carreras de eliminación multijugador (hasta 8 jugadores) con celulares como control.",
   "main": "server.js",
+  "type": "module",
   "scripts": {
     "start": "node server.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12"
   },
   "license": "MIT",
   "dependencies": {

@@ -1,14 +1,19 @@
 // Asfalto Salvaje — servidor: salas, simulación autoritativa y red.
 // Cada jugador ve la carrera en su propio dispositivo; el servidor corre la
 // simulación a 60 Hz y manda instantáneas a ~30 Hz.
-const express = require('express');
-const http = require('http');
-const path = require('path');
-const crypto = require('crypto');
-const { performance } = require('perf_hooks');
-const { WebSocketServer } = require('ws');
-const QRCode = require('qrcode');
-const Sim = require('./game/sim');
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import crypto from 'crypto';
+import { performance } from 'perf_hooks';
+import { createRequire } from 'module';
+import { fileURLToPath } from 'url';
+import { WebSocketServer } from 'ws';
+import QRCode from 'qrcode';
+import * as Sim from './game/sim.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
 
 const PORT = process.env.PORT || 3000;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
